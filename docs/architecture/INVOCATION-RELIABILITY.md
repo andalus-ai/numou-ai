@@ -159,3 +159,14 @@ The port adds explicit outcomes for expired approvals, binding mismatches, and a
 Retry semantics are important: an approval owner may return `APPROVED` for an already-consumed approval only when it proves the same tenant, idempotency key, and request fingerprint. That permits a completed idempotent retry to reach the replay check without authorizing a second domain dispatch. An approval consumed for any different invocation must be rejected. The approval lookup itself is not an atomic consume operation; single-use consumption must be coordinated by the approval owner with the domain transaction/workflow/outbox.
 
 Tests verify that the approval adapter receives the exact capability version and fingerprint later used by idempotency, and that a binding mismatch blocks dispatch. No approval database, workflow engine, or production approval adapter is introduced in this milestone.
+
+
+## M0.8.5 implementation update
+
+Core now requires an `InvocationAuditPort` and emits structured `InvocationAuditEvent` records for authorization, input validation, approval, idempotency, and domain dispatch. Events carry tenant, service principal, delegated subject, correlation ID, capability ID/version, operation ID/kind, stage, outcome, optional request fingerprint, and a stable failure code.
+
+The event deliberately excludes prompts, raw input/output JSON, credentials, bearer tokens, approval identifiers, and idempotency keys. The fingerprint is a digest, not a substitute for payload retention or a business record. Event IDs are generated uniquely; adapters must make append idempotent by event ID. The contract is transport- and vendor-neutral.
+
+Audit persistence is required before progressing through a decision or dispatch boundary. If the audit provider is unavailable before domain dispatch, invocation fails closed. The audit adapter must be durable and should use an outbox/transactional append so an acknowledged event is not lost. For mutating operations, a failure after the idempotency claim can leave an unresolved claim; this is intentionally not released automatically because dispatch state may be uncertain. The idempotency recovery/reconciliation process must resolve it. If the domain operation and idempotency completion succeed but the final audit append fails, the caller receives an audit-unavailable error; a retry can replay the stored result without redispatching, while the audit adapter/operator must reconcile the missing terminal event.
+
+This core contract does not provide a database, event broker, retention policy, tamper-evident storage, SIEM integration, or cross-system transaction. Production adapters must define append durability, access controls, retention/deletion obligations, encryption, event ordering, duplicate handling, delivery monitoring, and outbox reconciliation. Audit failure must never trigger a second domain execution.
