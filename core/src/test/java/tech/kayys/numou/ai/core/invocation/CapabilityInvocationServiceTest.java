@@ -244,9 +244,28 @@ class CapabilityInvocationServiceTest {
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
                 fingerprintPort(), new TestIdempotencyStore());
 
-        assertEquals(CapabilityInvocationException.Code.APPROVAL_REJECTED,
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_BINDING_MISMATCH,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
         assertEquals(0, calls.get());
+    }
+
+    @Test
+    void expiredAndConsumedApprovalsHaveDistinctFailures() {
+        for (var outcome : List.of(CapabilityApprovalPort.ApprovalDecision.EXPIRED,
+                CapabilityApprovalPort.ApprovalDecision.ALREADY_CONSUMED)) {
+            var service = new CapabilityInvocationService(
+                    registry(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval"),
+                    (ctx, cap, op) -> allow(),
+                    (ctx, manifest, op, fingerprint) -> outcome,
+                    operations(new AtomicInteger()),
+                    (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                    fingerprintPort(), new TestIdempotencyStore());
+            var expected = outcome == CapabilityApprovalPort.ApprovalDecision.EXPIRED
+                    ? CapabilityInvocationException.Code.APPROVAL_EXPIRED
+                    : CapabilityInvocationException.Code.APPROVAL_ALREADY_CONSUMED;
+            assertEquals(expected, assertThrows(CapabilityInvocationException.class,
+                    () -> service.invoke(command(), context)).code());
+        }
     }
 
     @Test
