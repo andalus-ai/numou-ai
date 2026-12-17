@@ -6,8 +6,9 @@ import tech.kayys.numou.ai.contracts.RequestFingerprint;
 import java.util.Objects;
 
 /**
- * Atomic tenant-scoped idempotency store. claim must serialize concurrent
- * claims for an identity and compare the stored request fingerprint.
+ * Atomic tenant-scoped idempotency store. Implementations must enforce a unique
+ * tenantId + idempotencyKey pair, then compare the complete identity and request
+ * fingerprint. Capability/operation are bound metadata, not separate key spaces.
  */
 public interface InvocationIdempotencyPort {
     ClaimResult claim(InvocationIdentity identity, RequestFingerprint fingerprint);
