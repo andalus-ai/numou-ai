@@ -90,3 +90,15 @@ These are gaps to close; do not solve them by adding a second business authoriza
 - Domain adapter errors are mapped without exposing internal details.
 - Tests prove no duplicate dispatch under concurrent requests and explicitly document the unavoidable crash window unless domain transaction coordination closes it.
 - Core and contracts remain Java 21 and free of Andalus, Quarkus, gRPC, MCP, and vendor-specific infrastructure dependencies.
+
+
+## M0.8.1 implementation update
+
+The contracts module now contains:
+
+- `InvocationIdentity`: immutable tenant/capability/operation/idempotency-key scope, with a factory from trusted `RequestContext` that rejects a missing key.
+- `RequestFingerprint`: validated SHA-256 digest value object and helper that hashes a bounded canonical-envelope byte sequence.
+
+The fingerprint helper deliberately does not canonicalize JSON. A later trusted schema/canonicalization adapter must produce deterministic bytes and include payload plus capability/operation/schema contract versions in the envelope. Hashing arbitrary raw JSON is not sufficient because equivalent JSON can have different byte representations.
+
+This increment defines contracts only. It does not yet enforce idempotency, reserve keys atomically, persist results, or change invocation dispatch. Those behaviors belong to M0.8.3 after schema validation and canonical envelope production are defined.
