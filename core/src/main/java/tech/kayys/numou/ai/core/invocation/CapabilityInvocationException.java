@@ -20,7 +20,8 @@ public final class CapabilityInvocationException extends RuntimeException {
         IDEMPOTENCY_KEY_REQUIRED,
         IDEMPOTENCY_CONFLICT,
         IDEMPOTENCY_IN_PROGRESS,
-        IDEMPOTENCY_UNAVAILABLE
+        IDEMPOTENCY_UNAVAILABLE,
+        AUDIT_UNAVAILABLE
     }
 
     private final Code code;
