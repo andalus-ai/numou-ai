@@ -32,6 +32,8 @@ See [Deployment Modes](docs/architecture/DEPLOYMENT-MODES.md) for embedded plugi
 
 See [Andalus Integration Audit](docs/architecture/ANDALUS-INTEGRATION-AUDIT.md) for verified SDK, plugin, gRPC, MCP, lifecycle, security, and compatibility findings.
 
+See [Agent Transport Contract Gaps](docs/architecture/AGENT-TRANSPORT-CONTRACT-GAPS.md) for the REST/SDK/gRPC execution contract mapping, missing run semantics, security context, and upstream work.
+
 See [Integration Contracts](docs/architecture/INTEGRATION-CONTRACTS.md) for the transport-neutral context, capability, tool/action, invocation, approval, error, and compatibility contracts shared by embedded, gRPC, MCP, and HTTP adapters.
 
 ## Development
