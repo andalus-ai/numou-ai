@@ -52,9 +52,11 @@ public final class CapabilityInvocationService {
         Objects.requireNonNull(command, "command");
         validateContext(context);
 
-        boolean capabilityAvailable = registry.discoverEnabled().stream()
-                .anyMatch(manifest -> manifest.capabilityId().equals(command.capabilityId()));
-        if (!capabilityAvailable) {
+        var manifest = registry.discoverEnabled().stream()
+                .filter(candidate -> candidate.capabilityId().equals(command.capabilityId()))
+                .findFirst()
+                .orElse(null);
+        if (manifest == null) {
             throw failure(CapabilityInvocationException.Code.CAPABILITY_UNAVAILABLE,
                     "Capability is not enabled or available");
         }
@@ -112,7 +114,7 @@ public final class CapabilityInvocationService {
         }
         try {
             fingerprint = Objects.requireNonNull(
-                    fingerprints.fingerprint(command.capabilityId(), descriptor, command.inputJson()),
+                    fingerprints.fingerprint(manifest, descriptor, command.inputJson()),
                     "fingerprint");
         } catch (RuntimeException exception) {
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
