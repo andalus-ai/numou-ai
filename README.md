@@ -28,6 +28,8 @@ Numou AI must extend these systems through stable contracts. It must not fork or
 
 See [Architecture Overview](docs/architecture/OVERVIEW.md) for repository boundaries, integration flow, proposed module map, and phased delivery.
 
+See [Deployment Modes](docs/architecture/DEPLOYMENT-MODES.md) for embedded plugin, standalone service, native gRPC, MCP, hybrid deployment, optional module boundaries, and shared integration rules.
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
