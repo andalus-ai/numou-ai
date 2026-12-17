@@ -15,6 +15,8 @@ import tech.kayys.numou.ai.core.port.CapabilityRegistry;
 import tech.kayys.numou.ai.core.port.InputSchemaValidationPort;
 import tech.kayys.numou.ai.core.port.InvocationFingerprintPort;
 import tech.kayys.numou.ai.core.port.InvocationIdempotencyPort;
+import tech.kayys.numou.ai.core.port.InvocationAuditPort;
+import tech.kayys.numou.ai.core.audit.InvocationAuditEvent;
 
 import java.util.Objects;
 
@@ -30,6 +32,7 @@ public final class CapabilityInvocationService {
     private final InputSchemaValidationPort inputSchemas;
     private final InvocationFingerprintPort fingerprints;
     private final InvocationIdempotencyPort idempotency;
+    private final InvocationAuditPort audit;
 
     public CapabilityInvocationService(CapabilityRegistry registry,
                                        CapabilityAuthorizationPort authorization,
@@ -37,7 +40,8 @@ public final class CapabilityInvocationService {
                                        CapabilityOperationPort operations,
                                        InputSchemaValidationPort inputSchemas,
                                        InvocationFingerprintPort fingerprints,
-                                       InvocationIdempotencyPort idempotency) {
+                                       InvocationIdempotencyPort idempotency,
+                                       InvocationAuditPort audit) {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.authorization = Objects.requireNonNull(authorization, "authorization");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
@@ -45,6 +49,7 @@ public final class CapabilityInvocationService {
         this.inputSchemas = Objects.requireNonNull(inputSchemas, "inputSchemas");
         this.fingerprints = Objects.requireNonNull(fingerprints, "fingerprints");
         this.idempotency = Objects.requireNonNull(idempotency, "idempotency");
+        this.audit = Objects.requireNonNull(audit, "audit");
     }
 
     public CapabilityOperationPort.OperationResult invoke(InvocationCommand command,
@@ -73,30 +78,44 @@ public final class CapabilityInvocationService {
         try {
             decision = authorization.authorize(context, command.capabilityId(), descriptor);
         } catch (RuntimeException exception) {
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.AUTHORIZATION,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE);
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
                     "Authorization could not be established", exception);
         }
         if (decision == null || !decision.allowed()) {
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.AUTHORIZATION,
+                    InvocationAuditEvent.Outcome.DENIED, CapabilityInvocationException.Code.FORBIDDEN);
             throw failure(CapabilityInvocationException.Code.FORBIDDEN,
                     "Caller is not authorized for this operation");
         }
+        audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.AUTHORIZATION,
+                InvocationAuditEvent.Outcome.ALLOWED, null);
 
         final InputSchemaValidationPort.ValidationResult validation;
         try {
             validation = inputSchemas.validate(command.inputJson(),
                     descriptor.inputSchemaId(), descriptor.inputSchemaVersion());
         } catch (RuntimeException exception) {
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.INPUT_VALIDATION,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE);
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
                     "Input contract validation is unavailable", exception);
         }
         if (validation == null) {
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.INPUT_VALIDATION,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE);
             throw failure(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
                     "Input contract validation returned no decision");
         }
         if (!validation.valid()) {
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.INPUT_VALIDATION,
+                    InvocationAuditEvent.Outcome.INVALID, CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID);
             throw failure(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
                     "Input does not satisfy the operation contract");
         }
+        audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.INPUT_VALIDATION,
+                InvocationAuditEvent.Outcome.VALID, null);
 
         final InvocationIdentity identity;
         final RequestFingerprint fingerprint;
@@ -123,13 +142,20 @@ public final class CapabilityInvocationService {
         enforceApprovalIfRequired(context, manifest, descriptor, fingerprint);
 
         if (descriptor.kind() == OperationKind.READ) {
-            return dispatch(invocation);
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.DISPATCH,
+                    InvocationAuditEvent.Outcome.STARTED, null);
+            CapabilityOperationPort.OperationResult readResult = dispatch(invocation);
+            audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.DISPATCH,
+                    InvocationAuditEvent.Outcome.COMPLETED, null);
+            return readResult;
         }
 
         final InvocationIdempotencyPort.ClaimResult claim;
         try {
             claim = idempotency.claim(identity, fingerprint);
         } catch (RuntimeException exception) {
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE);
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                     "Idempotency status could not be established", exception);
         }
@@ -138,15 +164,37 @@ public final class CapabilityInvocationService {
                     "Idempotency store returned no decision");
         }
         switch (claim.status()) {
-            case COMPLETED -> { return claim.replayResult(); }
-            case IN_PROGRESS -> throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
-                    "An invocation with this key is already in progress");
-            case CONFLICT -> throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
-                    "The idempotency key was already used for a different request");
-            case CLAIMED -> { /* this invocation owns the atomic claim */ }
+            case COMPLETED -> {
+                audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                        InvocationAuditEvent.Outcome.REPLAYED, null);
+                return claim.replayResult();
+            }
+            case IN_PROGRESS -> {
+                audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                        InvocationAuditEvent.Outcome.IN_PROGRESS, CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS);
+                throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
+                        "An invocation with this key is already in progress");
+            }
+            case CONFLICT -> {
+                audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                        InvocationAuditEvent.Outcome.CONFLICT, CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT);
+                throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
+                        "The idempotency key was already used for a different request");
+            }
+            case CLAIMED -> audit(context, manifest, descriptor, fingerprint,
+                    InvocationAuditEvent.Stage.IDEMPOTENCY, InvocationAuditEvent.Outcome.CLAIMED, null);
         }
 
-        CapabilityOperationPort.OperationResult result = dispatch(invocation);
+        audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                InvocationAuditEvent.Outcome.STARTED, null);
+        final CapabilityOperationPort.OperationResult result;
+        try {
+            result = dispatch(invocation);
+        } catch (RuntimeException exception) {
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.INVALID_REQUEST);
+            throw exception;
+        }
         try {
             idempotency.complete(identity, fingerprint, result);
         } catch (RuntimeException exception) {
@@ -155,7 +203,24 @@ public final class CapabilityInvocationService {
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                     "Operation completed but its replay record could not be persisted", exception);
         }
+        audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                InvocationAuditEvent.Outcome.COMPLETED, null);
         return result;
+    }
+
+    private void audit(RequestContext context, tech.kayys.numou.ai.contracts.CapabilityManifest manifest,
+                       OperationDescriptor descriptor, RequestFingerprint fingerprint,
+                       InvocationAuditEvent.Stage stage, InvocationAuditEvent.Outcome outcome,
+                       CapabilityInvocationException.Code failureCode) {
+        try {
+            audit.append(InvocationAuditEvent.create(context, manifest.capabilityId(),
+                    manifest.version().toString(), descriptor.operationId(), descriptor.kind(),
+                    stage, outcome, fingerprint == null ? null : fingerprint.value(),
+                    failureCode == null ? null : failureCode.name()));
+        } catch (RuntimeException exception) {
+            throw new CapabilityInvocationException(CapabilityInvocationException.Code.AUDIT_UNAVAILABLE,
+                    "Invocation audit could not be persisted", exception);
+        }
     }
 
     private CapabilityOperationPort.OperationResult dispatch(
@@ -189,9 +254,13 @@ public final class CapabilityInvocationService {
         }
 
         if (decision == CapabilityApprovalPort.ApprovalDecision.APPROVED) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.APPROVED, null);
             return;
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.REJECTED) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.REJECTED, CapabilityInvocationException.Code.APPROVAL_REJECTED);
             throw failure(CapabilityInvocationException.Code.APPROVAL_REJECTED,
                     "The required approval was rejected");
         }
@@ -208,6 +277,8 @@ public final class CapabilityInvocationService {
                     "The approval was consumed by another invocation");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.PENDING) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.PENDING, CapabilityInvocationException.Code.APPROVAL_REQUIRED);
             throw failure(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
                     "The operation is waiting for approval");
         }
