@@ -204,3 +204,107 @@ After M0.2 is complete, define Numou AI's transport-neutral ports and capability
 ## Scope note
 
 This is a repository source inspection and architecture audit. No Andalus source code was modified by this milestone, and no Maven build or test suite was run as part of this audit.
+
+
+## 8. M0.2 follow-up: invocation, MCP security, and packaging evidence
+
+This addendum records a second source pass against the current Andalus default branch.
+
+### 8.1 Agent execution service versus exposed gRPC API
+
+Additional files inspected:
+- `runtime/andalus-runtime-core/src/main/java/tech/kayys/andalus/execution/AgentExecutionService.java`
+- `api/andalus-api-grpc/src/main/proto/andalus_api.proto`
+- `api/andalus-api-grpc/src/main/java/tech/kayys/andalus/api/grpc/AndalusCodeService.java`
+- `api/andalus-api-grpc/src/main/proto/andalus/operator/v1/operator.proto`
+
+Findings:
+- `AgentExecutionService` is a CDI application service that creates `AgentExecution` instances and accepts an `AgentCallerContext` overload described as a trusted caller snapshot. It also has resume paths that verify identity against checkpoint metadata.
+- The operator proto exposes execution administration and lifecycle operations, but not a general request/response agent invocation operation.
+- The older `CodeService` proto does expose `Generate` and `StreamCode`, but its request is project/session/prompt/model/provider oriented and does not define trusted tenant, delegated subject, authorization scope, idempotency, or policy context.
+- The inspected `AndalusCodeService` implementation describes itself as a minimal skeleton. It creates or falls back to a default project/session, persists a simple transcript, and attempts to construct an AQLI chat session through reflection. Its visible implementation does not establish the trusted identity and tenant boundary required for Numou business actions.
+
+Decision:
+- Do not use the existing `CodeService` as the production Numou AI remote invocation contract.
+- Do not expose `AgentExecutionService` internals directly across a service boundary.
+- The preferred upstream contract is an additive, versioned agent invocation API backed by Andalus execution services, with authenticated caller context resolved server-side. It should support durable execution identity, idempotent submission, status/events, cancellation, and explicit approval lifecycle semantics.
+- The new API must not accept caller-supplied tenant/actor claims as authoritative protobuf fields. Delegation must be cryptographically or otherwise securely established at the transport/authentication boundary and validated by the server.
+
+### 8.2 MCP endpoints and action policy
+
+Additional files inspected:
+- `modules/tool/andalus-tool-mcp/src/main/java/tech/kayys/andalus/tool/mcp/McpServerActionResource.java`
+- `modules/tool/andalus-tool-mcp/src/main/java/tech/kayys/andalus/tool/mcp/McpServerActionExecutionPolicy.java`
+- `modules/tool/andalus-tool-mcp/src/main/java/tech/kayys/andalus/tool/mcp/McpServerActionIdentity.java`
+- `modules/tool/andalus-tool-mcp/src/main/java/tech/kayys/andalus/tool/mcp/McpHttpTransportContext.java`
+
+Findings:
+- The inspected MCP server-action REST resource is annotated with Quarkus `@Authenticated` for health, preview, and execution endpoints.
+- The action execution policy rejects actions without a structured operation, actions not marked safe to automate, and actions without a supporting executor.
+- This is a useful automation safety gate, but it is not evidence of Numou tenant authorization, delegated human authority, resource-level permission checks, or approval enforcement.
+- The inspected HTTP transport context reads endpoint, headers, protocol version, and timeout from a generic map. That is transport configuration, not a trusted inbound identity contract.
+- The inspected files do not establish a complete MCP identity-to-Numou authorization propagation path.
+
+Decision:
+- MCP adapters must delegate to the same Numou AI application use cases and authorization checks as embedded and gRPC adapters.
+- Treat `@Authenticated` as authentication presence only; require explicit authorization and validated tenant/delegation context at the business execution boundary.
+- Do not infer user identity or tenant from arbitrary MCP arguments, tool metadata, or transport configuration maps.
+
+### 8.3 Plugin SPI ownership and lifecycle status
+
+The runtime module POM directly depends on `tech.kayys.andalus:andalus-spi`, and runtime implementation classes import `tech.kayys.andalus.spi.plugin` types. The corresponding SPI source was not found in the inspected Andalus repository tree. The existence of the dependency and imports confirms a compile-time contract, but does not by itself verify the public API's publication, compatibility guarantees, or full lifecycle semantics.
+
+The wrapper source inspection also confirms:
+- `initialize()` calls each extension's initialize method.
+- `start()` only transitions wrapper state in the inspected implementation; it does not call an extension start method.
+- `stop()` invokes extension shutdown, catches and ignores individual exceptions, then marks the plugin stopped.
+- The path-based convenience constructor does not use its path argument in the visible implementation.
+
+Decision:
+- The generic plugin wrapper is not yet a verified host contract for Numou AI capability packs.
+- Do not build the embedded adapter against package-private runtime implementation classes. Obtain the exact public SPI artifact/source and contract tests first.
+- Treat plugin start/stop failure reporting, cleanup, and rollback as upstream lifecycle issues to resolve before relying on dynamic lifecycle operations.
+
+### 8.4 Artifact publishing evidence
+
+Inspected:
+- `.github/workflows/publish.yml`
+- `.github/workflows/release.yml`
+- `api/andalus-api-grpc/pom.xml`
+- `runtime/andalus-runtime/pom.xml`
+
+Findings:
+- Andalus has a GitHub Actions publish workflow that publishes Maven artifacts to GitHub Packages on pushes to main and supports a manually supplied release version.
+- The publish workflow bootstraps related framework, AQLI, and Gamelan dependencies before building and deploying the main Maven project.
+- A separate release workflow builds native and runnable-JAR/service-bundle assets from version tags.
+- The inspected POMs show version values inherited from their respective parent POMs; the API gRPC module and runtime module currently reference different literal parent versions in their source files (`0.0.1` versus `1.0.0-SNAPSHOT`). This needs a repository-wide version/property consistency check before choosing consumer coordinates.
+- Workflow presence is not proof that the required artifacts have successfully published or that external consumers can resolve them. No workflow run or package installation was executed in this audit.
+
+Decision:
+- Maven publication is configured, but Numou AI must still verify actual published coordinates, package visibility, version alignment, and transitive dependency resolution in a clean consumer build.
+- Add a compatibility matrix only after the project establishes a single authoritative release/version policy across SDK, SPI, gRPC, and optional modules.
+
+## 9. Updated contract coverage
+
+| Requirement | Latest evidence | Assessment |
+|---|---|---|
+| Agent execution application service | CDI `AgentExecutionService` creates/resumes execution with caller context | Exists in-process; not a remote contract by itself |
+| General-purpose gRPC invocation | Existing `CodeService` is a legacy project/session/prompt skeleton; operator service is control plane | Not suitable as-is for Numou AI |
+| Durable invocation identity and idempotency | Execution/checkpoint APIs exist; no complete invocation contract verified | Contract gap |
+| MCP authentication | Selected REST endpoints use `@Authenticated` | Authentication gate exists; business authorization parity unproven |
+| MCP automation safety | Structured-operation and safe-to-automate policy | Useful guardrail; not authorization |
+| Plugin SPI | Runtime depends on `andalus-spi`; SPI source not found in inspected tree | Artifact/source and compatibility still unverified |
+| Maven publishing | GitHub Packages publish workflow exists | Configured; successful external consumption not verified |
+| Release assets | Tag/manual release workflow builds native and JAR/service assets | Configured; execution not verified |
+
+## 10. Revised next milestone
+
+M0.2 source audit is substantially complete for the integration surfaces inspected. The remaining blockers are now explicit rather than assumed:
+
+1. Obtain and inspect the exact `andalus-spi` source/artifact and plugin manager implementation, including dependency resolution and unload cleanup.
+2. Verify published package coordinates and version convergence through a clean external consumer build.
+3. Confirm MCP authentication configuration and trace the actual inbound identity, tenant, and delegated-authority propagation path.
+4. Propose the additive upstream Andalus invocation API; do not adapt Numou AI to the legacy `CodeService` skeleton.
+5. Define M0.3 transport-neutral Numou AI contracts independently of gRPC, MCP, and embedded runtime details.
+
+No Andalus source code was changed, no GitHub Actions workflow was run, and no Maven build or test suite was executed in this follow-up.
