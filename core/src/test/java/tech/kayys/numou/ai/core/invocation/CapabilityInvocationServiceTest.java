@@ -1,0 +1,126 @@
+package tech.kayys.numou.ai.core.invocation;
+
+import org.junit.jupiter.api.Test;
+import tech.kayys.numou.ai.contracts.*;
+import tech.kayys.numou.ai.core.port.*;
+import tech.kayys.numou.ai.core.registry.InMemoryCapabilityRegistry;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CapabilityInvocationServiceTest {
+    private final CapabilityId capability = new CapabilityId("finance");
+    private final OperationId operationId = new OperationId("payment-post");
+    private final RequestContext context = new RequestContext("numou-api", Optional.of("user-42"),
+            "tenant-a", "corr-1", Optional.of("idem-1"), "1");
+
+    @Test
+    void deniesBeforeCallingDomainOperation() {
+        AtomicInteger calls = new AtomicInteger();
+        CapabilityOperationPort operations = operations(calls);
+        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.LOW, null,
+                CapabilityAuthorizationPort.AuthorizationDecision.deny(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
+                operations);
+        assertEquals(CapabilityInvocationException.Code.FORBIDDEN,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void requiresApprovalBeforeHighRiskExecution() {
+        AtomicInteger calls = new AtomicInteger();
+        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.CRITICAL, "finance.approval",
+                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.PENDING,
+                operations(calls));
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void executesHighRiskOperationOnlyAfterApproval() {
+        AtomicInteger calls = new AtomicInteger();
+        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval",
+                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
+                operations(calls));
+        assertEquals("{\"ok\":true}", service.invoke(command(), context).outputJson());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void dispatchesReadAndProposalToSeparateMethods() {
+        AtomicInteger reads = new AtomicInteger();
+        AtomicInteger proposals = new AtomicInteger();
+        CapabilityOperationPort operations = new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { reads.incrementAndGet(); return new OperationResult("{\"read\":true}"); }
+            public OperationResult propose(OperationInvocation invocation) { proposals.incrementAndGet(); return new OperationResult("{\"proposal\":true}"); }
+            public OperationResult execute(OperationInvocation invocation) { fail("execute must not be called"); return null; }
+        };
+        service(OperationKind.READ, RiskClass.LOW, null, CapabilityAuthorizationPort.AuthorizationDecision.allow(),
+                CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations).invoke(command(), context);
+        service(OperationKind.PROPOSE, RiskClass.MEDIUM, null, CapabilityAuthorizationPort.AuthorizationDecision.allow(),
+                CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations).invoke(command(), context);
+        assertEquals(1, reads.get());
+        assertEquals(1, proposals.get());
+    }
+
+    @Test
+    void missingContextFailsClosed() {
+        CapabilityInvocationService service = service(OperationKind.READ, RiskClass.LOW, null,
+                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                operations(new AtomicInteger()));
+        assertEquals(CapabilityInvocationException.Code.UNAUTHENTICATED_CONTEXT,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), null)).code());
+    }
+
+    @Test
+    void approvalServiceFailureFailsClosed() {
+        AtomicInteger calls = new AtomicInteger();
+        CapabilityApprovalPort failingApprovals = (ctx, cap, op) -> { throw new IllegalStateException("offline"); };
+        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.CRITICAL, "approval",
+                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
+                failingApprovals, operations(calls));
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
+                                                  CapabilityAuthorizationPort.AuthorizationDecision auth,
+                                                  CapabilityApprovalPort.ApprovalDecision approval,
+                                                  CapabilityOperationPort operations) {
+        return service(kind, risk, approvalRef, auth, (ctx, cap, op) -> approval, operations);
+    }
+
+    private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
+                                                  CapabilityAuthorizationPort.AuthorizationDecision auth,
+                                                  CapabilityApprovalPort approvals,
+                                                  CapabilityOperationPort operations) {
+        InMemoryCapabilityRegistry registry = new InMemoryCapabilityRegistry();
+        OperationDescriptor descriptor = new OperationDescriptor(operationId, kind, "in", "1.0.0", "out", "1.0.0",
+                Set.of("finance.payment.post"), risk, approvalRef);
+        registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
+                "finance", List.of(), List.of(descriptor)), true);
+        return new CapabilityInvocationService(registry, (ctx, cap, op) -> auth, approvals, operations);
+    }
+
+    private CapabilityOperationPort operations(AtomicInteger calls) {
+        return new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { calls.incrementAndGet(); return new OperationResult("{\"ok\":true}"); }
+            public OperationResult propose(OperationInvocation invocation) { calls.incrementAndGet(); return new OperationResult("{\"ok\":true}"); }
+            public OperationResult execute(OperationInvocation invocation) { calls.incrementAndGet(); return new OperationResult("{\"ok\":true}"); }
+        };
+    }
+
+    private InvocationCommand command() {
+        return new InvocationCommand(capability, operationId, "{\"amount\":100}");
+    }
+}
