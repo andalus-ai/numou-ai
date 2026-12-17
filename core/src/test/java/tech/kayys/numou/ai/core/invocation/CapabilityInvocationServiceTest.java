@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -78,6 +81,42 @@ class CapabilityInvocationServiceTest {
         assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
         assertEquals(0, calls.get());
+    }
+
+    @Test
+    void concurrentDuplicateHasOnlyOneDispatch() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch enteredDomain = new CountDownLatch(1);
+        CountDownLatch releaseDomain = new CountDownLatch(1);
+        CapabilityOperationPort blocking = new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { return new OperationResult("{\"ok\":true}"); }
+            public OperationResult propose(OperationInvocation invocation) { return execute(invocation); }
+            public OperationResult execute(OperationInvocation invocation) {
+                calls.incrementAndGet();
+                enteredDomain.countDown();
+                try {
+                    if (!releaseDomain.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("test timeout");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(exception);
+                }
+                return new OperationResult("{\"ok\":true}");
+            }
+        };
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(),
+                blocking, new TestIdempotencyStore());
+        CompletableFuture<CapabilityOperationPort.OperationResult> first =
+                CompletableFuture.supplyAsync(() -> service.invoke(command(), context));
+        assertTrue(enteredDomain.await(5, TimeUnit.SECONDS));
+        try {
+            assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
+                    assertThrows(CapabilityInvocationException.class,
+                            () -> service.invoke(command(), context)).code());
+        } finally {
+            releaseDomain.countDown();
+        }
+        assertEquals("{\"ok\":true}", first.get(5, TimeUnit.SECONDS).outputJson());
+        assertEquals(1, calls.get());
     }
 
     @Test
