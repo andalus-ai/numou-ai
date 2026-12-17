@@ -212,8 +212,10 @@ class CapabilityInvocationServiceTest {
     private InvocationFingerprintPort fingerprintPort() {
         return (manifest, operation, json) -> RequestFingerprint.fromCanonicalEnvelope(
                 (manifest.capabilityId().value() + "|" + manifest.version() + "|"
-                        + operation.operationId().value() + "|" + operation.inputSchemaId() + "|"
-                        + operation.inputSchemaVersion() + "|" + json).getBytes(StandardCharsets.UTF_8));
+                        + operation.operationId().value() + "|" + operation.kind() + "|"
+                        + operation.inputSchemaId() + "|" + operation.inputSchemaVersion() + "|"
+                        + operation.outputSchemaId() + "|" + operation.outputSchemaVersion() + "|" + json)
+                        .getBytes(StandardCharsets.UTF_8));
     }
 
     private CapabilityAuthorizationPort.AuthorizationDecision allow() {
