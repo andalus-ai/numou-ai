@@ -7,6 +7,7 @@ public final class CapabilityInvocationException extends RuntimeException {
         OPERATION_NOT_FOUND,
         UNAUTHENTICATED_CONTEXT,
         FORBIDDEN,
+        AUTHORIZATION_UNAVAILABLE,
         APPROVAL_REQUIRED,
         APPROVAL_REJECTED,
         APPROVAL_UNAVAILABLE,
