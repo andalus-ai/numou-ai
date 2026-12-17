@@ -112,7 +112,8 @@ class CapabilityInvocationServiceTest {
         InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
         CapabilityInvocationService service = new CapabilityInvocationService(registry,
                 (ctx, cap, op) -> { throw new IllegalStateException("unavailable"); },
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls));
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
         assertEquals(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
                 assertThrows(CapabilityInvocationException.class,
                         () -> service.invoke(command(), context)).code());
@@ -126,11 +127,60 @@ class CapabilityInvocationServiceTest {
         registry.setEnabled(capability, false);
         CapabilityInvocationService service = new CapabilityInvocationService(registry,
                 (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.allow(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls));
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
         assertEquals(CapabilityInvocationException.Code.CAPABILITY_UNAVAILABLE,
                 assertThrows(CapabilityInvocationException.class,
                         () -> service.invoke(command(), context)).code());
         assertEquals(0, calls.get());
+    }
+
+
+    @Test
+    void invalidInputIsRejectedAfterAuthorizationBeforeDispatch() {
+        AtomicInteger authorizationCalls = new AtomicInteger();
+        AtomicInteger operationCalls = new AtomicInteger();
+        InMemoryCapabilityRegistry registry = registry(OperationKind.EXECUTE, RiskClass.LOW, null);
+        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+                (ctx, cap, op) -> { authorizationCalls.incrementAndGet(); return CapabilityAuthorizationPort.AuthorizationDecision.allow(); },
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                operations(operationCalls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.invalid("SCHEMA_MISMATCH"));
+
+        assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(1, authorizationCalls.get());
+        assertEquals(0, operationCalls.get());
+    }
+
+    @Test
+    void schemaValidatorFailureFailsClosed() {
+        AtomicInteger operationCalls = new AtomicInteger();
+        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
+        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+                (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.allow(),
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                operations(operationCalls),
+                (json, schema, version) -> { throw new IllegalStateException("schema registry offline"); });
+
+        assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, operationCalls.get());
+    }
+
+    @Test
+    void unauthorizedCallerDoesNotReachSchemaValidator() {
+        AtomicInteger validationCalls = new AtomicInteger();
+        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
+        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+                (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.deny(),
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                operations(new AtomicInteger()),
+                (json, schema, version) -> { validationCalls.incrementAndGet(); return InputSchemaValidationPort.ValidationResult.valid(); });
+
+        assertEquals(CapabilityInvocationException.Code.FORBIDDEN,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, validationCalls.get());
     }
 
     private InMemoryCapabilityRegistry registry(OperationKind kind, RiskClass risk, String approvalRef) {
@@ -158,7 +208,8 @@ class CapabilityInvocationServiceTest {
                 Set.of("finance.payment.post"), risk, approvalRef);
         registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
                 "finance", List.of(), List.of(descriptor)), true);
-        return new CapabilityInvocationService(registry, (ctx, cap, op) -> auth, approvals, operations);
+        return new CapabilityInvocationService(registry, (ctx, cap, op) -> auth, approvals, operations,
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
     }
 
     private CapabilityOperationPort operations(AtomicInteger calls) {
