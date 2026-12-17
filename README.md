@@ -36,6 +36,8 @@ See [Agent Transport Contract Gaps](docs/architecture/AGENT-TRANSPORT-CONTRACT-G
 
 See [Integration Contracts](docs/architecture/INTEGRATION-CONTRACTS.md) for the transport-neutral context, capability, tool/action, invocation, approval, error, and compatibility contracts shared by embedded, gRPC, MCP, and HTTP adapters.
 
+See [Core Contract Design](docs/architecture/CORE-CONTRACT-DESIGN.md) for implementation-oriented module boundaries, application ports, execution/event semantics, error taxonomy, and M0.3 acceptance criteria.
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
