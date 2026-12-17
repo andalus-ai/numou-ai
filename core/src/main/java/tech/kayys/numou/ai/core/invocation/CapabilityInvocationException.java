@@ -21,6 +21,7 @@ public final class CapabilityInvocationException extends RuntimeException {
         IDEMPOTENCY_CONFLICT,
         IDEMPOTENCY_IN_PROGRESS,
         IDEMPOTENCY_UNAVAILABLE,
+        DOMAIN_OPERATION_FAILED,
         AUDIT_UNAVAILABLE
     }
 
