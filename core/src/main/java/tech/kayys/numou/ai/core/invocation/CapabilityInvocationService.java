@@ -249,6 +249,8 @@ public final class CapabilityInvocationService {
         try {
             decision = approvals.checkApproval(context, capability, descriptor, fingerprint);
         } catch (RuntimeException exception) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.APPROVAL_UNAVAILABLE);
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.APPROVAL_UNAVAILABLE,
                     "Approval status could not be established", exception);
         }
@@ -265,14 +267,20 @@ public final class CapabilityInvocationService {
                     "The required approval was rejected");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.EXPIRED) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.REJECTED, CapabilityInvocationException.Code.APPROVAL_EXPIRED);
             throw failure(CapabilityInvocationException.Code.APPROVAL_EXPIRED,
                     "The approval has expired");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.REJECTED, CapabilityInvocationException.Code.APPROVAL_BINDING_MISMATCH);
             throw failure(CapabilityInvocationException.Code.APPROVAL_BINDING_MISMATCH,
                     "The approval does not match this invocation");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.ALREADY_CONSUMED) {
+            audit(context, capability, descriptor, fingerprint, InvocationAuditEvent.Stage.APPROVAL,
+                    InvocationAuditEvent.Outcome.REJECTED, CapabilityInvocationException.Code.APPROVAL_ALREADY_CONSUMED);
             throw failure(CapabilityInvocationException.Code.APPROVAL_ALREADY_CONSUMED,
                     "The approval was consumed by another invocation");
         }
