@@ -223,7 +223,7 @@ class CapabilityInvocationServiceTest {
                 (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.APPROVED,
                 operations(new AtomicInteger()),
                 (json, schema, version) -> { schemaCalls.incrementAndGet(); return InputSchemaValidationPort.ValidationResult.accepted(); },
-                fingerprintPort(), store);
+                fingerprintPort(), store, auditPort());
 
         assertEquals(CapabilityInvocationException.Code.FORBIDDEN,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
@@ -245,7 +245,7 @@ class CapabilityInvocationServiceTest {
                 (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
                 operations(new AtomicInteger()),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.invalid("SCHEMA_MISMATCH"),
-                fingerprintPort(), store);
+                fingerprintPort(), store, auditPort());
         assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
         assertEquals(0, claimCalls.get());
@@ -306,7 +306,7 @@ class CapabilityInvocationServiceTest {
                     (ctx, manifest, op, fingerprint) -> outcome,
                     operations(new AtomicInteger()),
                     (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
-                    fingerprintPort(), new TestIdempotencyStore());
+                    fingerprintPort(), new TestIdempotencyStore(), auditPort());
             var expected = outcome == CapabilityApprovalPort.ApprovalDecision.EXPIRED
                     ? CapabilityInvocationException.Code.APPROVAL_EXPIRED
                     : CapabilityInvocationException.Code.APPROVAL_ALREADY_CONSUMED;
