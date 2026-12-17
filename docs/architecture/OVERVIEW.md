@@ -96,7 +96,11 @@ Numou AI owns:
 
 Numou AI must not become a shadow database for Finance, CRM, Commerce, or other domains.
 
-## 4. Proposed module map
+## 4. Integration contract baseline
+
+The transport-neutral contract baseline is defined in [Integration Contracts](INTEGRATION-CONTRACTS.md). All deployment modes must share the same application semantics, validated caller context, capability manifests, tool/action authorization, durable execution lifecycle, approval rules, and error model. Transport adapters may translate protocols but must not fork business logic or bypass Numou authorization.
+
+## 5. Proposed module map
 
 These are candidate boundaries. Create modules only after the inventory proves ownership and a concrete first use case.
 
@@ -128,7 +132,7 @@ Potential independent modules include `numou-ai-finance`, `numou-ai-commerce`, `
 
 Each pack should contain only its domain-specific agents, context mappings, knowledge projections, tool adapters, and policy mappings. It must call the owning Numou capability API for business reads and writes. Do not create a separate AI module for every domain until a useful, independently testable capability exists.
 
-## 5. Security and governance model
+## 6. Security and governance model
 
 The AI layer is never an authorization authority.
 
@@ -144,7 +148,7 @@ The AI layer is never an authorization authority.
 
 For physical access-control operations (room/area/card/biometric/device), AI may explain, summarize, recommend, or prepare a change request. The Access Control capability remains the authority for device state, access decisions, enrollment, and command execution.
 
-## 6. Tenant-aware context and memory
+## 7. Tenant-aware context and memory
 
 Keep separate:
 - Conversation history and user preferences.
@@ -154,7 +158,7 @@ Keep separate:
 
 Every persisted object and retrieval request must carry tenant and subject scope where applicable. Define retention, deletion, export, provenance, encryption, and access-control behavior. Never use cross-tenant retrieval as a fallback. Indexes must be rebuildable from authorized source APIs/events.
 
-## 7. Integration patterns
+## 8. Integration patterns
 
 Use the least-coupled pattern that satisfies the use case:
 
@@ -167,7 +171,7 @@ Use the least-coupled pattern that satisfies the use case:
 
 Never expose unrestricted database queries or generic SQL tools to agents.
 
-## 8. Delivery phases
+## 9. Delivery phases
 
 | Phase | Outcome | Exit criteria |
 |---|---|---|
@@ -179,7 +183,7 @@ Never expose unrestricted database queries or generic SQL tools to agents.
 | M5 — Additional domain packs | Finance, Commerce, CRM, Workforce, Supply Chain, Logistics, etc. | Each pack independently buildable and contract-tested |
 | M6 — Production readiness | Operations, evaluation, deployment and lifecycle controls | SLOs, observability, security review, disaster/replay testing, documented upgrades |
 
-## 9. First vertical slice
+## 10. First vertical slice
 
 Start with one read-only assistant over one Numou capability rather than building a large agent catalog.
 
@@ -193,7 +197,7 @@ Suggested flow:
 
 Choose the first domain only after reviewing current API maturity and testability. Finance is strategically valuable, but it should not be selected until its authoritative read APIs and tenant/authorization contracts are verified.
 
-## 10. Compatibility and release policy
+## 11. Compatibility and release policy
 
 - Pin a tested Andalus Framework/Runtime release pair; do not bind to the moving main branch.
 - Maintain an explicit compatibility matrix and contract tests.
