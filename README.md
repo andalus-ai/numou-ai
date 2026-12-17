@@ -70,6 +70,8 @@ READ, PROPOSE, and EXECUTE dispatch through distinct domain adapter methods. HIG
 
 See [Capability Invocation and Authorization](docs/architecture/CAPABILITY-INVOCATION-AUTHORIZATION.md).
 
+See [Invocation Reliability and Contract Validation](docs/architecture/INVOCATION-RELIABILITY.md) for the M0.8 implementation plan and production acceptance criteria.
+
 ## Status
 
 The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports, an in-memory capability registry, and a guarded capability invocation service. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
