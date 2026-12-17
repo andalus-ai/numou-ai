@@ -58,6 +58,7 @@ Repository-wide instructions for human and AI contributors.
 - For HIGH/CRITICAL EXECUTE operations, require an authoritative APPROVED decision from the approval owner. PENDING, REJECTED, missing, or unavailable approval must block dispatch.
 - Dispatch READ, PROPOSE, and EXECUTE through distinct methods. PROPOSE must not commit state; EXECUTE must call the owning domain public API, which revalidates invariants and owns its transaction.
 - The invocation service is orchestration, not a substitute for tenant enforcement, authorization, approval records, input schema validation, idempotency enforcement, or domain invariants.
+- Inject a mandatory trusted input-schema validator into the invocation service. Validate only after authorization and before approval/dispatch. Never provide a permissive default; schema lookup/validation errors fail closed. Resolve schema IDs and versions only through a trusted registry, never from model/request-provided schema definitions.
 - Scope idempotency identities by tenant, capability, operation, and opaque caller key. Bind request fingerprints to deterministic canonical envelopes that include the payload and relevant contract/schema versions; never assume raw JSON bytes are canonical. The core contract must not claim durable or exactly-once behavior before an atomic store and domain-side transaction coordination exist.
 
 ## Integration contracts
