@@ -134,6 +134,8 @@ public final class CapabilityInvocationService {
                         fingerprints.fingerprint(manifest, descriptor, command.inputJson()),
                         "fingerprint");
             } catch (RuntimeException exception) {
+                audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                        InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE);
                 throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                         "Invocation fingerprint could not be established", exception);
             }
@@ -160,6 +162,8 @@ public final class CapabilityInvocationService {
                     "Idempotency status could not be established", exception);
         }
         if (claim == null || claim.status() == null) {
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE);
             throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                     "Idempotency store returned no decision");
         }
@@ -200,6 +204,8 @@ public final class CapabilityInvocationService {
         } catch (RuntimeException exception) {
             // The domain operation may already have committed. Keep the claim
             // unresolved for reconciliation; do not release it and invite replay.
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE);
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                     "Operation completed but its replay record could not be persisted", exception);
         }
