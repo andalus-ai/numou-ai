@@ -98,27 +98,32 @@ public final class CapabilityInvocationService {
                     "Input does not satisfy the operation contract");
         }
 
-        enforceApprovalIfRequired(context, command.capabilityId(), descriptor);
+        final InvocationIdentity identity;
+        final RequestFingerprint fingerprint;
+        if (descriptor.kind() == OperationKind.READ) {
+            identity = null;
+            fingerprint = null;
+        } else {
+            try {
+                identity = InvocationIdentity.from(context, command.capabilityId(), descriptor.operationId());
+            } catch (IllegalArgumentException exception) {
+                throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_KEY_REQUIRED,
+                        "A valid idempotency key is required for this operation");
+            }
+            try {
+                fingerprint = Objects.requireNonNull(
+                        fingerprints.fingerprint(manifest, descriptor, command.inputJson()),
+                        "fingerprint");
+            } catch (RuntimeException exception) {
+                throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
+                        "Invocation fingerprint could not be established", exception);
+            }
+        }
+
+        enforceApprovalIfRequired(context, manifest, descriptor, fingerprint);
 
         if (descriptor.kind() == OperationKind.READ) {
             return dispatch(invocation);
-        }
-
-        final InvocationIdentity identity;
-        final RequestFingerprint fingerprint;
-        try {
-            identity = InvocationIdentity.from(context, command.capabilityId(), descriptor.operationId());
-        } catch (IllegalArgumentException exception) {
-            throw failure(CapabilityInvocationException.Code.IDEMPOTENCY_KEY_REQUIRED,
-                    "A valid idempotency key is required for this operation");
-        }
-        try {
-            fingerprint = Objects.requireNonNull(
-                    fingerprints.fingerprint(manifest, descriptor, command.inputJson()),
-                    "fingerprint");
-        } catch (RuntimeException exception) {
-            throw new CapabilityInvocationException(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
-                    "Invocation fingerprint could not be established", exception);
         }
 
         final InvocationIdempotencyPort.ClaimResult claim;
@@ -162,8 +167,8 @@ public final class CapabilityInvocationService {
         };
     }
 
-    private void enforceApprovalIfRequired(RequestContext context, CapabilityId capabilityId,
-                                           OperationDescriptor descriptor) {
+    private void enforceApprovalIfRequired(RequestContext context, CapabilityManifest capability,
+                                           OperationDescriptor descriptor, RequestFingerprint fingerprint) {
         boolean approvalRequired = descriptor.kind() == OperationKind.EXECUTE
                 && (descriptor.riskClass() == RiskClass.HIGH
                     || descriptor.riskClass() == RiskClass.CRITICAL);
@@ -177,7 +182,7 @@ public final class CapabilityInvocationService {
 
         final CapabilityApprovalPort.ApprovalDecision decision;
         try {
-            decision = approvals.checkApproval(context, capabilityId, descriptor);
+            decision = approvals.checkApproval(context, capability, descriptor, fingerprint);
         } catch (RuntimeException exception) {
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.APPROVAL_UNAVAILABLE,
                     "Approval status could not be established", exception);
@@ -189,6 +194,12 @@ public final class CapabilityInvocationService {
         if (decision == CapabilityApprovalPort.ApprovalDecision.REJECTED) {
             throw failure(CapabilityInvocationException.Code.APPROVAL_REJECTED,
                     "The required approval was rejected");
+        }
+        if (decision == CapabilityApprovalPort.ApprovalDecision.EXPIRED
+                || decision == CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH
+                || decision == CapabilityApprovalPort.ApprovalDecision.ALREADY_CONSUMED) {
+            throw failure(CapabilityInvocationException.Code.APPROVAL_REJECTED,
+                    "The approval is expired, mismatched, or already consumed");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.PENDING) {
             throw failure(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
