@@ -113,7 +113,7 @@ class CapabilityInvocationServiceTest {
         CapabilityInvocationService service = new CapabilityInvocationService(registry,
                 (ctx, cap, op) -> { throw new IllegalStateException("unavailable"); },
                 (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls),
-                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted());
         assertEquals(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
                 assertThrows(CapabilityInvocationException.class,
                         () -> service.invoke(command(), context)).code());
