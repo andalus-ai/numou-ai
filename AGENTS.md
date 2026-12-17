@@ -12,7 +12,7 @@ Repository-wide instructions for human and AI contributors.
 
 ## Mandatory discovery before implementation
 
-1. Read the Numou AI README and architecture documents.1. Read the Numou AI README and architecture documents, including `docs/architecture/INTEGRATION-CONTRACTS.md` and `docs/architecture/CORE-CONTRACT-DESIGN.md` before changing contracts or creating modules.
+1. Read the Numou AI README and architecture documents, including `docs/architecture/INTEGRATION-CONTRACTS.md`, `docs/architecture/CORE-CONTRACT-DESIGN.md`, and `docs/architecture/TECHNOLOGY-DEPENDENCY-AUDIT.md` before changing contracts or creating modules.
 2. Inspect the current Andalus Framework and Runtime APIs, module membership, dependency coordinates, compatibility/version policy, and relevant tests. Do not rely on README claims alone. Before adding Maven dependencies, verify published artifact coordinates and resolve them in a clean repository; a POM declaration or local checkout is not proof of publication.
 3. Inspect the target Numou capability repository's public APIs, events, authorization model, tenant model, and persistence ownership.
 4. Check whether an equivalent capability already exists before creating a module or abstraction.
@@ -46,6 +46,7 @@ Repository-wide instructions for human and AI contributors.
 
 ## Java and build
 
+- Keep `contracts` and `core` on Java 21 and free of Andalus, Quarkus, gRPC, and MCP implementation dependencies. Optional adapters may raise their own Java baseline only when their upstream dependencies require it.
 - Follow the Java, Quarkus, Maven, and Andalus compatibility baseline selected for this repository; document it before introducing modules.
 - Use Maven Wrapper if the repository adopts Maven.
 - Centralize dependency versions in the parent/BOM. Avoid dynamic versions and undeclared snapshots in release builds.
