@@ -339,7 +339,7 @@ class CapabilityInvocationServiceTest {
         return new CapabilityInvocationService(registry(kind, risk, approvalRef), (ctx, cap, op) -> auth,
                 (ctx, manifest, op, fingerprint) -> approval, operations,
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
-                fingerprintPort(), store);
+                fingerprintPort(), store, auditPort());
     }
 
     private InMemoryCapabilityRegistry registry(OperationKind kind, RiskClass risk, String approvalRef) {
