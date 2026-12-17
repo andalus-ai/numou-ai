@@ -72,7 +72,7 @@ class CapabilityInvocationServiceTest {
         var store = new TestIdempotencyStore();
         var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls), store);
         var identity = InvocationIdentity.from(context, capability, operationId);
-        var fingerprint = fingerprintPort().fingerprint(capability, descriptor(OperationKind.EXECUTE, RiskClass.LOW, null), command().inputJson());
+        var fingerprint = fingerprintPort().fingerprint(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"), "finance", List.of(), List.of(descriptor(OperationKind.EXECUTE, RiskClass.LOW, null))), descriptor(OperationKind.EXECUTE, RiskClass.LOW, null), command().inputJson());
         assertEquals(InvocationIdempotencyPort.ClaimStatus.CLAIMED, store.claim(identity, fingerprint).status());
 
         assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
@@ -171,9 +171,10 @@ class CapabilityInvocationServiceTest {
     }
 
     private InvocationFingerprintPort fingerprintPort() {
-        return (cap, operation, json) -> RequestFingerprint.fromCanonicalEnvelope(
-                (cap.value() + "|" + operation.operationId().value() + "|" + operation.inputSchemaVersion() + "|" + json)
-                        .getBytes(StandardCharsets.UTF_8));
+        return (manifest, operation, json) -> RequestFingerprint.fromCanonicalEnvelope(
+                (manifest.capabilityId().value() + "|" + manifest.version() + "|"
+                        + operation.operationId().value() + "|" + operation.inputSchemaId() + "|"
+                        + operation.inputSchemaVersion() + "|" + json).getBytes(StandardCharsets.UTF_8));
     }
 
     private CapabilityAuthorizationPort.AuthorizationDecision allow() {
