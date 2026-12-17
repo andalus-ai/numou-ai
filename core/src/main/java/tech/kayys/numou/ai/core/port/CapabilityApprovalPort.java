@@ -14,6 +14,11 @@ import tech.kayys.numou.ai.contracts.RequestFingerprint;
  * Implementations must not treat this check as an atomic consume operation.
  * Single-use approval consumption must be coordinated with the owning domain
  * transaction or its durable workflow/outbox.
+ *
+ * For an idempotent retry, APPROVED may mean either currently approved or
+ * previously consumed for this exact tenant/idempotency-key/fingerprint tuple.
+ * ALREADY_CONSUMED must mean the approval belongs to a different invocation
+ * or cannot be proven to match this exact retry.
  */
 @FunctionalInterface
 public interface CapabilityApprovalPort {
