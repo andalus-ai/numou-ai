@@ -84,7 +84,7 @@ class CapabilityInvocationServiceTest {
         otherRegistry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
                 "finance", List.of(), List.of(otherDescriptor)), true);
         var second = new CapabilityInvocationService(otherRegistry, (ctx, cap, op) -> allow(),
-                (ctx, cap, op) -> approved(), operations(calls),
+                (ctx, manifest, op, fingerprint) -> approved(), operations(calls),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
                 fingerprintPort(), store);
 
@@ -173,7 +173,7 @@ class CapabilityInvocationServiceTest {
         };
         var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
                 (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.deny(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.APPROVED,
+                (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.APPROVED,
                 operations(new AtomicInteger()),
                 (json, schema, version) -> { schemaCalls.incrementAndGet(); return InputSchemaValidationPort.ValidationResult.accepted(); },
                 fingerprintPort(), store);
@@ -195,13 +195,58 @@ class CapabilityInvocationServiceTest {
         };
         var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
                 (ctx, cap, op) -> allow(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
                 operations(new AtomicInteger()),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.invalid("SCHEMA_MISMATCH"),
                 fingerprintPort(), store);
         assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
         assertEquals(0, claimCalls.get());
+    }
+
+    @Test
+    void approvalReceivesExactCapabilityVersionAndRequestFingerprint() {
+        java.util.concurrent.atomic.AtomicReference<RequestFingerprint> approvedFingerprint =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<CapabilityManifest> approvedCapability =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        var manifest = new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
+                "finance", List.of(), List.of(descriptor(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval")));
+        var service = new CapabilityInvocationService(
+                registry(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval"),
+                (ctx, cap, op) -> allow(),
+                (ctx, cap, op, fingerprint) -> {
+                    approvedCapability.set(cap);
+                    approvedFingerprint.set(fingerprint);
+                    return CapabilityApprovalPort.ApprovalDecision.APPROVED;
+                },
+                operations(new AtomicInteger()),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), new TestIdempotencyStore());
+
+        service.invoke(command(), context);
+
+        assertNotNull(approvedCapability.get());
+        assertEquals(capability, approvedCapability.get().capabilityId());
+        assertEquals(CapabilityVersion.parse("1.0.0"), approvedCapability.get().version());
+        assertNotNull(approvedFingerprint.get());
+        assertEquals(fingerprintPort().fingerprint(manifest, descriptor(OperationKind.EXECUTE,
+                RiskClass.HIGH, "finance.approval"), command().inputJson()), approvedFingerprint.get());
+    }
+
+    @Test
+    void expiredOrMismatchedApprovalBlocksDispatch() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval"),
+                (ctx, cap, op) -> allow(),
+                (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH,
+                operations(calls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), new TestIdempotencyStore());
+
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_REJECTED,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
     }
 
     @Test
@@ -218,7 +263,7 @@ class CapabilityInvocationServiceTest {
             CapabilityAuthorizationPort.AuthorizationDecision auth, CapabilityApprovalPort.ApprovalDecision approval,
             CapabilityOperationPort operations, InvocationIdempotencyPort store) {
         return new CapabilityInvocationService(registry(kind, risk, approvalRef), (ctx, cap, op) -> auth,
-                (ctx, cap, op) -> approval, operations,
+                (ctx, manifest, op, fingerprint) -> approval, operations,
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
                 fingerprintPort(), store);
     }
