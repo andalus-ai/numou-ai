@@ -24,6 +24,53 @@ class CapabilityInvocationServiceTest {
     private final RequestContext context = contextWithKey("idem-1");
 
     @Test
+    void auditRecordsDecisionAndDispatchWithoutPayloadOrIdempotencyKey() {
+        java.util.List<tech.kayys.numou.ai.core.audit.InvocationAuditEvent> events =
+                new java.util.concurrent.CopyOnWriteArrayList<>();
+        var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
+                (ctx, cap, op) -> allow(),
+                (ctx, manifest, op, fingerprint) -> approved(),
+                operations(new AtomicInteger()),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), new TestIdempotencyStore(), events::add);
+
+        service.invoke(command(), context);
+
+        assertTrue(events.stream().anyMatch(e -> e.stage()
+                == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Stage.AUTHORIZATION
+                && e.outcome() == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Outcome.ALLOWED));
+        assertTrue(events.stream().anyMatch(e -> e.stage()
+                == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Stage.IDEMPOTENCY
+                && e.outcome() == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Outcome.CLAIMED));
+        assertTrue(events.stream().anyMatch(e -> e.stage()
+                == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Stage.DISPATCH
+                && e.outcome() == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Outcome.COMPLETED));
+        assertTrue(events.stream().allMatch(e -> e.tenantId().equals("tenant-a")));
+        assertTrue(events.stream().allMatch(e -> e.correlationId().equals("corr-1")));
+        assertTrue(events.stream().noneMatch(e -> e.toString().contains("amount")
+                || e.toString().contains("idem-1")));
+    }
+
+    @Test
+    void auditFailureBeforeDispatchFailsClosed() {
+        AtomicInteger calls = new AtomicInteger();
+        InvocationAuditPort unavailable = event -> {
+            if (event.stage() == tech.kayys.numou.ai.core.audit.InvocationAuditEvent.Stage.DISPATCH) {
+                throw new IllegalStateException("audit store offline");
+            }
+        };
+        var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
+                (ctx, cap, op) -> allow(),
+                (ctx, manifest, op, fingerprint) -> approved(),
+                operations(calls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), new TestIdempotencyStore(), unavailable);
+        assertEquals(CapabilityInvocationException.Code.AUDIT_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
     void readDoesNotRequireIdempotencyKey() {
         AtomicInteger calls = new AtomicInteger();
         var service = service(OperationKind.READ, RiskClass.LOW, null, allow(), approved(), operations(calls),
@@ -86,7 +133,7 @@ class CapabilityInvocationServiceTest {
         var second = new CapabilityInvocationService(otherRegistry, (ctx, cap, op) -> allow(),
                 (ctx, manifest, op, fingerprint) -> approved(), operations(calls),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
-                fingerprintPort(), store);
+                fingerprintPort(), store, auditPort());
 
         assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
                 assertThrows(CapabilityInvocationException.class,
@@ -222,7 +269,7 @@ class CapabilityInvocationServiceTest {
                 },
                 operations(new AtomicInteger()),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
-                fingerprintPort(), new TestIdempotencyStore());
+                fingerprintPort(), new TestIdempotencyStore(), auditPort());
 
         service.invoke(command(), context);
 
@@ -242,7 +289,7 @@ class CapabilityInvocationServiceTest {
                 (ctx, manifest, op, fingerprint) -> CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH,
                 operations(calls),
                 (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
-                fingerprintPort(), new TestIdempotencyStore());
+                fingerprintPort(), new TestIdempotencyStore(), auditPort());
 
         assertEquals(CapabilityInvocationException.Code.APPROVAL_BINDING_MISMATCH,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
@@ -305,6 +352,10 @@ class CapabilityInvocationServiceTest {
     private OperationDescriptor descriptor(OperationKind kind, RiskClass risk, String approvalRef) {
         return new OperationDescriptor(operationId, kind, "finance.payment.input", "1.0.0",
                 "finance.payment.output", "1.0.0", Set.of("finance.payment.post"), risk, approvalRef);
+    }
+
+    private InvocationAuditPort auditPort() {
+        return event -> { };
     }
 
     private InvocationFingerprintPort fingerprintPort() {
