@@ -35,6 +35,19 @@ Repository-wide instructions for human and AI contributors.
 - Never place credentials or provider secrets in prompts, source files, agent definitions, or logs. Store secret references in configuration and resolve them through the host's secret facility.
 - Avoid logging prompts, private business data, personal data, credentials, tokens, or full tool payloads by default.
 
+## Capability manifest and registry rules
+
+- Capability IDs and operation IDs are stable public identifiers; do not derive them from Java class names or display labels.
+- Capability versions use strict `MAJOR.MINOR.PATCH` values. Dependency constraints are exact versions or the explicit wildcard until a deliberate range contract is introduced.
+- A manifest is declarative metadata, never a permission grant.
+- Required dependencies must be present and version-compatible. Optional dependencies may be absent. Reject duplicate IDs and dependency cycles.
+- Registration and enablement are separate decisions. Artifact presence or successful registration must not implicitly enable a capability.
+- A capability with a disabled or unavailable required dependency is not discoverable as enabled or resolvable for operation dispatch.
+- Discovery and operation resolution do not authorize a caller. Enforce current tenant, subject, resource, action, and policy at the owning Numou service on every invocation.
+- READ, PROPOSE, and EXECUTE have distinct semantics. PROPOSE must not mutate business state. EXECUTE delegates final validation and transaction ownership to the domain service.
+- HIGH/CRITICAL EXECUTE operations must declare an approval-policy reference. The reference is metadata; approval must still be recorded by the authorized approval owner.
+- Keep registry ports transport-neutral. In-memory implementations are suitable for tests/composition only; do not treat them as distributed or durable registries.
+
 ## Integration contracts
 
 - Prefer versioned REST/gRPC APIs, asynchronous events, and explicit tool schemas.
