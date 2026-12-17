@@ -46,6 +46,22 @@ Read [AGENTS.md](AGENTS.md) before making changes. The initial independent Maven
 
 Build the current foundation with `mvn clean verify` from the repository root. A Maven Wrapper is not yet committed; CI currently uses the runner-provided Maven installation. Add the wrapper after pinning and verifying the Maven distribution version.
 
+## Capability foundation (M0.6)
+
+The initial capability foundation is implemented in the existing `contracts` and `core` modules:
+
+- Validated capability/operation IDs and strict `MAJOR.MINOR.PATCH` versions.
+- Immutable manifests with required/optional dependencies and operation descriptors.
+- Operation kinds (`READ`, `PROPOSE`, `EXECUTE`), risk metadata, required permission identifiers, and approval-policy references.
+- A transport-neutral registry port and deterministic in-memory implementation.
+- Explicit registration enablement; disabled capabilities are not discoverable or resolvable.
+- Required dependency availability is evaluated transitively. Missing required dependencies, incompatible versions, duplicate IDs, and dependency cycles fail registration.
+- HIGH/CRITICAL EXECUTE descriptors require an approval-policy reference.
+
+The registry does not authenticate callers or authorize operations. Required permission identifiers are descriptive policy inputs only. Every invocation must still be authorized by the owning Numou service using trusted subject, tenant, resource, action, and current policy context.
+
+See [Capability Foundation](docs/architecture/CAPABILITY-FOUNDATION.md) for the contract and lifecycle rules. The in-memory registry is a composition/testing implementation, not a distributed registry or durable store.
+
 ## Status
 
-The initial Java 21 Maven foundation is implemented: `contracts` contains the first transport-neutral execution value types, and `core` contains the first execution application port. Andalus adapters, domain packs, and standalone deployment modules remain planned and are not yet implemented.
+The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports and an in-memory capability registry. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
