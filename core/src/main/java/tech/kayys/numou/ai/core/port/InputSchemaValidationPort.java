@@ -21,7 +21,7 @@ public interface InputSchemaValidationPort {
             }
         }
 
-        public static ValidationResult valid() { return new ValidationResult(true, null); }
+        public static ValidationResult accepted() { return new ValidationResult(true, null); }
         public static ValidationResult invalid(String safeErrorCode) {
             return new ValidationResult(false, safeErrorCode);
         }
