@@ -1,0 +1,92 @@
+# M0.8 — Invocation Reliability and Contract Validation
+
+## Status
+
+Design/acceptance specification. This document does not claim that the controls below are implemented. M0.7 provides the initial authorization/approval/dispatch boundary; M0.8 closes the reliability and contract-validation gaps before domain packs are connected.
+
+## Audit findings from M0.7
+
+The current invocation service correctly resolves enabled operations, validates the minimum trusted context fields, calls authorization before dispatch, fails closed when authorization or approval providers fail, and separates READ, PROPOSE, and EXECUTE handlers.
+
+The following production concerns remain:
+
+1. `RequestContext.idempotencyKey` exists but the invocation path does not enforce or consume it. A retried payment/posting operation could therefore reach the domain adapter more than once unless every adapter independently protects itself.
+2. Operation descriptors declare input/output schema identifiers and versions, but the invocation service does not validate the supplied JSON against the declared input contract.
+3. There is no invocation audit port recording the decision and outcome. Logs alone are not a durable audit trail.
+4. The invocation contract does not yet define bounded execution deadlines, cancellation propagation, or a stable mapping for domain adapter failures.
+5. Approval lookup is passed the request context and descriptor, but the contract needs an explicit binding to a stable invocation/request identity so an approval cannot be reused for a different payload or operation instance.
+
+These are gaps to close; do not solve them by adding a second business authorization engine or moving domain invariants into Numou AI.
+
+## M0.8 goals
+
+### 1. Schema validation
+
+- Add a transport-neutral input validation port.
+- Validate the input against the operation descriptor's schema ID and schema version.
+- Perform validation after authorization to avoid exposing schema details to unauthorized callers.
+- Reject missing, malformed, oversized, and schema-incompatible inputs before dispatch.
+- Treat schema references as identifiers resolved by a trusted schema registry; never accept executable schema definitions from model output.
+- Keep output validation as a separate optional policy, because some domain APIs may return streaming or opaque payloads.
+
+### 2. Idempotent invocation
+
+- Define an invocation identity scoped by tenant, capability, operation, and caller-provided idempotency key.
+- Require an idempotency key for mutating PROPOSE/EXECUTE operations; READ may omit it.
+- Bind the idempotency record to a canonical request fingerprint, including the validated payload and operation contract version.
+- Define atomic outcomes: NEW/CLAIMED, COMPLETED (replay stored result), IN_PROGRESS, and CONFLICT (same key, different fingerprint).
+- Never execute a mutating operation when the idempotency store is unavailable or the key is already in progress.
+- Persist completion/result only after the domain adapter returns successfully. Define recovery for a process crash between domain commit and idempotency completion; prefer domain-side idempotency/outbox coordination rather than claiming exactly-once delivery.
+- Keep domain services responsible for transaction-level idempotency. The AI invocation layer provides a replay guard, not a replacement for domain guarantees.
+
+### 3. Approval binding
+
+- Bind approval to tenant, subject/delegation, capability ID/version, operation ID, request fingerprint, and expiry.
+- Require the approval owner to verify this binding and return an authoritative decision.
+- Do not accept an approval boolean, approval ID, or approval text supplied by the model as proof.
+- Define whether approval is single-use and how it is atomically consumed with the domain operation. This must be coordinated with the approval owner and domain transaction boundary.
+
+### 4. Audit events
+
+- Add an audit port with structured, privacy-minimized events for request accepted, authorization denied/unavailable, approval denied/pending/unavailable, validation rejected, dispatch started, dispatch completed, and dispatch failed.
+- Include tenant, subject/service principal, correlation ID, invocation ID, capability/operation version, decision code, timestamps, and request fingerprint where policy permits.
+- Never record raw prompts, tokens, secrets, or full business payloads by default.
+- Audit delivery must not silently turn a successful domain commit into a reported failure that invites unsafe retries. Define durable outbox ownership and failure policy with the host/domain platform.
+
+### 5. Execution limits and errors
+
+- Define deadline/timeout and cancellation propagation in the invocation contract.
+- Map adapter failures to stable safe error categories; preserve causes internally without leaking stack traces or sensitive data to callers.
+- Distinguish retryable infrastructure failure from permanent validation, authorization, approval, and domain rejection.
+- Never automatically retry EXECUTE unless the idempotency contract and domain adapter explicitly support it.
+
+## Non-goals
+
+- No business authorization engine inside Numou AI.
+- No AI-owned payment, accounting, identity, or other domain transaction.
+- No claim of exactly-once execution across independent services.
+- No durable registry implementation in this milestone.
+- No transport-specific HTTP/gRPC/MCP dependencies in contracts or core.
+- No mandatory database, message broker, schema library, or observability vendor in the core modules.
+
+## Suggested implementation sequence
+
+1. Add versioned invocation identity and request fingerprint contracts.
+2. Add input schema validation port and fail-closed invocation integration.
+3. Add idempotency port with atomic claim/replay/conflict semantics and tests.
+4. Bind high-risk approval to invocation identity and payload fingerprint.
+5. Add structured audit port and outcome events.
+6. Add deadline/cancellation and stable error mapping.
+7. Add contract tests for concurrent duplicate delivery, crash/recovery behavior, tenant scoping, payload mismatch, approval replay, schema mismatch, and audit failure policy.
+
+## Acceptance criteria
+
+- An unauthorized caller cannot use validation responses to enumerate protected schemas.
+- A mutating operation without an idempotency key is rejected before dispatch.
+- Concurrent requests with the same tenant/key/fingerprint produce at most one dispatch; a completed retry receives the stored result.
+- Reusing a key with a different payload or operation is rejected as a conflict.
+- An unavailable idempotency store blocks mutating dispatch.
+- A high-risk approval cannot be replayed for another tenant, subject, operation version, or payload.
+- Domain adapter errors are mapped without exposing internal details.
+- Tests prove no duplicate dispatch under concurrent requests and explicitly document the unavoidable crash window unless domain transaction coordination closes it.
+- Core and contracts remain Java 21 and free of Andalus, Quarkus, gRPC, MCP, and vendor-specific infrastructure dependencies.
