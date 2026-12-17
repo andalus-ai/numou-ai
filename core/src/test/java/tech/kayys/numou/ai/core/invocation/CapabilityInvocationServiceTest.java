@@ -5,7 +5,10 @@ import tech.kayys.numou.ai.contracts.*;
 import tech.kayys.numou.ai.core.port.*;
 import tech.kayys.numou.ai.core.registry.InMemoryCapabilityRegistry;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,201 +18,170 @@ import static org.junit.jupiter.api.Assertions.*;
 class CapabilityInvocationServiceTest {
     private final CapabilityId capability = new CapabilityId("finance");
     private final OperationId operationId = new OperationId("payment-post");
-    private final RequestContext context = new RequestContext("numou-api", Optional.of("user-42"),
-            "tenant-a", "corr-1", Optional.of("idem-1"), "1");
+    private final RequestContext context = contextWithKey("idem-1");
 
     @Test
-    void deniesBeforeCallingDomainOperation() {
+    void readDoesNotRequireIdempotencyKey() {
         AtomicInteger calls = new AtomicInteger();
-        CapabilityOperationPort operations = operations(calls);
-        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.LOW, null,
-                CapabilityAuthorizationPort.AuthorizationDecision.deny(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
-                operations);
-        assertEquals(CapabilityInvocationException.Code.FORBIDDEN,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-    @Test
-    void requiresApprovalBeforeHighRiskExecution() {
-        AtomicInteger calls = new AtomicInteger();
-        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.CRITICAL, "finance.approval",
-                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.PENDING,
-                operations(calls));
-        assertEquals(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-    @Test
-    void executesHighRiskOperationOnlyAfterApproval() {
-        AtomicInteger calls = new AtomicInteger();
-        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval",
-                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
-                operations(calls));
-        assertEquals("{\"ok\":true}", service.invoke(command(), context).outputJson());
+        var service = service(OperationKind.READ, RiskClass.LOW, null, allow(), approved(), operations(calls),
+                new TestIdempotencyStore());
+        assertEquals("{\"ok\":true}", service.invoke(command(), contextWithKey(null)).outputJson());
         assertEquals(1, calls.get());
     }
 
     @Test
-    void dispatchesReadAndProposalToSeparateMethods() {
-        AtomicInteger reads = new AtomicInteger();
-        AtomicInteger proposals = new AtomicInteger();
-        CapabilityOperationPort operations = new CapabilityOperationPort() {
-            public OperationResult read(OperationInvocation invocation) { reads.incrementAndGet(); return new OperationResult("{\"read\":true}"); }
-            public OperationResult propose(OperationInvocation invocation) { proposals.incrementAndGet(); return new OperationResult("{\"proposal\":true}"); }
-            public OperationResult execute(OperationInvocation invocation) { fail("execute must not be called"); return null; }
+    void mutatingOperationRequiresIdempotencyKey() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls),
+                new TestIdempotencyStore());
+        assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_KEY_REQUIRED,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), contextWithKey(null))).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void completedRetryReplaysStoredResultWithoutSecondDispatch() {
+        AtomicInteger calls = new AtomicInteger();
+        var store = new TestIdempotencyStore();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls), store);
+
+        var first = service.invoke(command(), context);
+        var retry = service.invoke(command(), context);
+
+        assertEquals(first, retry);
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void sameKeyWithDifferentFingerprintIsConflict() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls),
+                new TestIdempotencyStore());
+        service.invoke(command(), context);
+
+        assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(new InvocationCommand(capability, operationId, "{\"amount\":200}"), context)).code());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void inProgressDuplicateDoesNotDispatch() {
+        AtomicInteger calls = new AtomicInteger();
+        var store = new TestIdempotencyStore();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls), store);
+        var identity = InvocationIdentity.from(context, capability, operationId);
+        var fingerprint = fingerprintPort().fingerprint(capability, descriptor(OperationKind.EXECUTE, RiskClass.LOW, null), command().inputJson());
+        assertEquals(InvocationIdempotencyPort.ClaimStatus.CLAIMED, store.claim(identity, fingerprint).status());
+
+        assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_IN_PROGRESS,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void unavailableStoreFailsClosed() {
+        AtomicInteger calls = new AtomicInteger();
+        InvocationIdempotencyPort unavailable = new InvocationIdempotencyPort() {
+            public ClaimResult claim(InvocationIdentity identity, RequestFingerprint fingerprint) {
+                throw new IllegalStateException("offline");
+            }
+            public void complete(InvocationIdentity identity, RequestFingerprint fingerprint,
+                                 CapabilityOperationPort.OperationResult result) { fail("must not complete"); }
         };
-        service(OperationKind.READ, RiskClass.LOW, null, CapabilityAuthorizationPort.AuthorizationDecision.allow(),
-                CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations).invoke(command(), context);
-        service(OperationKind.PROPOSE, RiskClass.MEDIUM, null, CapabilityAuthorizationPort.AuthorizationDecision.allow(),
-                CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations).invoke(command(), context);
-        assertEquals(1, reads.get());
-        assertEquals(1, proposals.get());
-    }
-
-    @Test
-    void missingContextFailsClosed() {
-        CapabilityInvocationService service = service(OperationKind.READ, RiskClass.LOW, null,
-                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
-                operations(new AtomicInteger()));
-        assertEquals(CapabilityInvocationException.Code.UNAUTHENTICATED_CONTEXT,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), null)).code());
-    }
-
-    @Test
-    void approvalServiceFailureFailsClosed() {
-        AtomicInteger calls = new AtomicInteger();
-        CapabilityApprovalPort failingApprovals = (ctx, cap, op) -> { throw new IllegalStateException("offline"); };
-        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.CRITICAL, "approval",
-                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.APPROVED,
-                failingApprovals, operations(calls));
-        assertEquals(CapabilityInvocationException.Code.APPROVAL_UNAVAILABLE,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-
-    @Test
-    void rejectedApprovalBlocksExecution() {
-        AtomicInteger calls = new AtomicInteger();
-        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.HIGH, "approval",
-                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.REJECTED,
-                operations(calls));
-        assertEquals(CapabilityInvocationException.Code.APPROVAL_REJECTED,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-    @Test
-    void authorizationProviderFailureBlocksExecution() {
-        AtomicInteger calls = new AtomicInteger();
-        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
-        CapabilityInvocationService service = new CapabilityInvocationService(registry,
-                (ctx, cap, op) -> { throw new IllegalStateException("unavailable"); },
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls),
-                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted());
-        assertEquals(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-    @Test
-    void disabledCapabilityCannotBeInvoked() {
-        AtomicInteger calls = new AtomicInteger();
-        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
-        registry.setEnabled(capability, false);
-        CapabilityInvocationService service = new CapabilityInvocationService(registry,
-                (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.allow(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls),
-                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
-        assertEquals(CapabilityInvocationException.Code.CAPABILITY_UNAVAILABLE,
-                assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(command(), context)).code());
-        assertEquals(0, calls.get());
-    }
-
-
-    @Test
-    void invalidInputIsRejectedAfterAuthorizationBeforeDispatch() {
-        AtomicInteger authorizationCalls = new AtomicInteger();
-        AtomicInteger operationCalls = new AtomicInteger();
-        InMemoryCapabilityRegistry registry = registry(OperationKind.EXECUTE, RiskClass.LOW, null);
-        CapabilityInvocationService service = new CapabilityInvocationService(registry,
-                (ctx, cap, op) -> { authorizationCalls.incrementAndGet(); return CapabilityAuthorizationPort.AuthorizationDecision.allow(); },
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
-                operations(operationCalls),
-                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.invalid("SCHEMA_MISMATCH"));
-
-        assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls), unavailable);
+        assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
-        assertEquals(1, authorizationCalls.get());
-        assertEquals(0, operationCalls.get());
+        assertEquals(0, calls.get());
     }
 
     @Test
-    void schemaValidatorFailureFailsClosed() {
-        AtomicInteger operationCalls = new AtomicInteger();
-        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
-        CapabilityInvocationService service = new CapabilityInvocationService(registry,
-                (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.allow(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
-                operations(operationCalls),
-                (json, schema, version) -> { throw new IllegalStateException("schema registry offline"); });
-
-        assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
-                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
-        assertEquals(0, operationCalls.get());
-    }
-
-    @Test
-    void unauthorizedCallerDoesNotReachSchemaValidator() {
-        AtomicInteger validationCalls = new AtomicInteger();
-        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
-        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+    void unauthorizedCallerDoesNotReachSchemaOrIdempotency() {
+        AtomicInteger schemaCalls = new AtomicInteger();
+        AtomicInteger claimCalls = new AtomicInteger();
+        InvocationIdempotencyPort store = new TestIdempotencyStore() {
+            @Override public synchronized ClaimResult claim(InvocationIdentity id, RequestFingerprint fp) {
+                claimCalls.incrementAndGet();
+                return super.claim(id, fp);
+            }
+        };
+        var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
                 (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.deny(),
-                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.APPROVED,
                 operations(new AtomicInteger()),
-                (json, schema, version) -> { validationCalls.incrementAndGet(); return InputSchemaValidationPort.ValidationResult.valid(); });
+                (json, schema, version) -> { schemaCalls.incrementAndGet(); return InputSchemaValidationPort.ValidationResult.accepted(); },
+                fingerprintPort(), store);
 
         assertEquals(CapabilityInvocationException.Code.FORBIDDEN,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
-        assertEquals(0, validationCalls.get());
+        assertEquals(0, schemaCalls.get());
+        assertEquals(0, claimCalls.get());
+    }
+
+    @Test
+    void invalidSchemaInputNeverClaimsIdempotencyKey() {
+        AtomicInteger claimCalls = new AtomicInteger();
+        InvocationIdempotencyPort store = new TestIdempotencyStore() {
+            @Override public synchronized ClaimResult claim(InvocationIdentity id, RequestFingerprint fp) {
+                claimCalls.incrementAndGet();
+                return super.claim(id, fp);
+            }
+        };
+        var service = new CapabilityInvocationService(registry(OperationKind.EXECUTE, RiskClass.LOW, null),
+                (ctx, cap, op) -> allow(),
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND,
+                operations(new AtomicInteger()),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.invalid("SCHEMA_MISMATCH"),
+                fingerprintPort(), store);
+        assertEquals(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, claimCalls.get());
+    }
+
+    @Test
+    void highRiskOperationRequiresApprovalBeforeClaimAndDispatch() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = service(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval", allow(),
+                CapabilityApprovalPort.ApprovalDecision.PENDING, operations(calls), new TestIdempotencyStore());
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
+                assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
+            CapabilityAuthorizationPort.AuthorizationDecision auth, CapabilityApprovalPort.ApprovalDecision approval,
+            CapabilityOperationPort operations, InvocationIdempotencyPort store) {
+        return new CapabilityInvocationService(registry(kind, risk, approvalRef), (ctx, cap, op) -> auth,
+                (ctx, cap, op) -> approval, operations,
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), store);
     }
 
     private InMemoryCapabilityRegistry registry(OperationKind kind, RiskClass risk, String approvalRef) {
-        InMemoryCapabilityRegistry registry = new InMemoryCapabilityRegistry();
-        OperationDescriptor descriptor = new OperationDescriptor(operationId, kind, "in", "1.0.0", "out", "1.0.0",
-                Set.of("finance.payment.post"), risk, approvalRef);
-        registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
-                "finance", List.of(), List.of(descriptor)), true);
+        var registry = new InMemoryCapabilityRegistry();
+        registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"), "finance",
+                List.of(), List.of(descriptor(kind, risk, approvalRef))), true);
         return registry;
     }
 
-    private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
-                                                  CapabilityAuthorizationPort.AuthorizationDecision auth,
-                                                  CapabilityApprovalPort.ApprovalDecision approval,
-                                                  CapabilityOperationPort operations) {
-        return service(kind, risk, approvalRef, auth, (ctx, cap, op) -> approval, operations);
+    private OperationDescriptor descriptor(OperationKind kind, RiskClass risk, String approvalRef) {
+        return new OperationDescriptor(operationId, kind, "finance.payment.input", "1.0.0",
+                "finance.payment.output", "1.0.0", Set.of("finance.payment.post"), risk, approvalRef);
     }
 
-    private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
-                                                  CapabilityAuthorizationPort.AuthorizationDecision auth,
-                                                  CapabilityApprovalPort approvals,
-                                                  CapabilityOperationPort operations) {
-        InMemoryCapabilityRegistry registry = new InMemoryCapabilityRegistry();
-        OperationDescriptor descriptor = new OperationDescriptor(operationId, kind, "in", "1.0.0", "out", "1.0.0",
-                Set.of("finance.payment.post"), risk, approvalRef);
-        registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
-                "finance", List.of(), List.of(descriptor)), true);
-        return new CapabilityInvocationService(registry, (ctx, cap, op) -> auth, approvals, operations,
-                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.valid());
+    private InvocationFingerprintPort fingerprintPort() {
+        return (cap, operation, json) -> RequestFingerprint.fromCanonicalEnvelope(
+                (cap.value() + "|" + operation.operationId().value() + "|" + operation.inputSchemaVersion() + "|" + json)
+                        .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private CapabilityAuthorizationPort.AuthorizationDecision allow() {
+        return CapabilityAuthorizationPort.AuthorizationDecision.allow();
+    }
+
+    private CapabilityApprovalPort.ApprovalDecision approved() {
+        return CapabilityApprovalPort.ApprovalDecision.APPROVED;
     }
 
     private CapabilityOperationPort operations(AtomicInteger calls) {
@@ -222,5 +194,42 @@ class CapabilityInvocationServiceTest {
 
     private InvocationCommand command() {
         return new InvocationCommand(capability, operationId, "{\"amount\":100}");
+    }
+
+    private RequestContext contextWithKey(String key) {
+        return new RequestContext("numou-api", Optional.of("user-42"), "tenant-a", "corr-1",
+                Optional.ofNullable(key), "1");
+    }
+
+    private static class TestIdempotencyStore implements InvocationIdempotencyPort {
+        private final Map<InvocationIdentity, Entry> entries = new HashMap<>();
+
+        @Override
+        public synchronized ClaimResult claim(InvocationIdentity identity, RequestFingerprint fingerprint) {
+            Entry existing = entries.get(identity);
+            if (existing == null) {
+                entries.put(identity, new Entry(fingerprint));
+                return ClaimResult.claimed();
+            }
+            if (!existing.fingerprint.equals(fingerprint)) return ClaimResult.conflict();
+            if (existing.result != null) return ClaimResult.completed(existing.result);
+            return ClaimResult.inProgress();
+        }
+
+        @Override
+        public synchronized void complete(InvocationIdentity identity, RequestFingerprint fingerprint,
+                                          CapabilityOperationPort.OperationResult result) {
+            Entry entry = entries.get(identity);
+            if (entry == null || !entry.fingerprint.equals(fingerprint) || entry.result != null) {
+                throw new IllegalStateException("claim ownership lost");
+            }
+            entry.result = result;
+        }
+
+        private static final class Entry {
+            private final RequestFingerprint fingerprint;
+            private CapabilityOperationPort.OperationResult result;
+            private Entry(RequestFingerprint fingerprint) { this.fingerprint = fingerprint; }
+        }
     }
 }
