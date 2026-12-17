@@ -78,6 +78,26 @@ class InMemoryCapabilityRegistryTest {
         assertEquals(1, registry.discoverEnabled().size());
     }
 
+
+    @Test
+    void dependentCapabilityIsUnavailableWhenRequiredDependencyIsDisabled() {
+        InMemoryCapabilityRegistry registry = new InMemoryCapabilityRegistry();
+        CapabilityId identity = new CapabilityId("identity");
+        registry.register(manifest(identity, List.of(), operation(new OperationId("lookup"))), false);
+        CapabilityDependency dependency = new CapabilityDependency(identity, "*", true);
+        registry.register(manifest(finance, List.of(dependency), operation(readSummary)), true);
+        assertTrue(registry.resolveEnabledOperation(finance, readSummary).isEmpty());
+        registry.setEnabled(identity, true);
+        assertTrue(registry.resolveEnabledOperation(finance, readSummary).isPresent());
+    }
+
+    @Test
+    void highRiskExecutionRequiresApprovalPolicyReference() {
+        assertThrows(IllegalArgumentException.class, () -> new OperationDescriptor(
+                new OperationId("post-payment"), OperationKind.EXECUTE, "payment-input", "1.0.0",
+                "payment-output", "1.0.0", Set.of("finance.payment.execute"), RiskClass.CRITICAL, null));
+    }
+
     private static CapabilityManifest manifest(CapabilityId id, List<CapabilityDependency> dependencies,
                                                OperationDescriptor operation) {
         return new CapabilityManifest(id, CapabilityVersion.parse("1.0.0"),
