@@ -57,7 +57,7 @@ This is an opportunity to establish a clean independent build rather than inheri
 
 | Layer | Recommendation | Rationale |
 |---|---|---|
-| Java | 25 for the initial integration baseline | Andalus root compiles with release 25; avoid consuming Java 25 bytecode from a lower target |
+| Java | 21 for contracts/core; 25 only for adapters that consume current Andalus artifacts | Existing Numou modules use Java 21, while inspected Andalus root targets 25; isolate the compatibility boundary rather than raising every Numou module |
 | Quarkus | 4.0.2 for Quarkus-based adapters/app only | Matches the inspected Andalus root BOM |
 | Maven | Maven Wrapper, pinned to a tested Maven 3.9.x release | Reproducible developer and CI builds |
 | Contracts | Plain Java; no Quarkus dependency | Keeps DTOs and ports portable |
@@ -194,3 +194,17 @@ Before implementing the remote adapter:
 ## 9. Recommended next action
 
 Resolve the Andalus P0 release/API gaps first, while starting Numou AI's independent `contracts` and `core` Maven foundation only after confirming the group ID and Java 25 CI toolchain. Keep the first implementation free of Andalus runtime dependencies so the core can compile and test independently.
+
+
+## 10. M0.5 implementation update
+
+The repository now has an independent Maven reactor:
+- `tech.kayys.numou:numou-ai-parent:0.1.0-SNAPSHOT`
+- `numou-ai-contracts`
+- `numou-ai-core`
+
+The parent defaults to Java 21. The contracts module currently provides `ExecutionId`, `ExecutionStatus`, and a validated `RequestContext`. Core provides an initial `AgentExecutionPort` and a small unit test. CI uses Temurin Java 21 and runs `mvn clean verify`.
+
+This does not establish compatibility with Andalus yet: no Andalus artifact is a dependency of these modules. The optional adapter baseline remains Java 25 until upstream publishes a compatible lower-bytecode API line.
+
+The Maven Wrapper is not yet present. CI currently relies on the Maven installation on the GitHub-hosted runner; pin and verify a Maven Wrapper distribution before treating local and CI Maven versions as fully reproducible.
