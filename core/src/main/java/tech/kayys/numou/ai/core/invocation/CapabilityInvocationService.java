@@ -195,11 +195,17 @@ public final class CapabilityInvocationService {
             throw failure(CapabilityInvocationException.Code.APPROVAL_REJECTED,
                     "The required approval was rejected");
         }
-        if (decision == CapabilityApprovalPort.ApprovalDecision.EXPIRED
-                || decision == CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH
-                || decision == CapabilityApprovalPort.ApprovalDecision.ALREADY_CONSUMED) {
-            throw failure(CapabilityInvocationException.Code.APPROVAL_REJECTED,
-                    "The approval is expired, mismatched, or already consumed");
+        if (decision == CapabilityApprovalPort.ApprovalDecision.EXPIRED) {
+            throw failure(CapabilityInvocationException.Code.APPROVAL_EXPIRED,
+                    "The approval has expired");
+        }
+        if (decision == CapabilityApprovalPort.ApprovalDecision.BINDING_MISMATCH) {
+            throw failure(CapabilityInvocationException.Code.APPROVAL_BINDING_MISMATCH,
+                    "The approval does not match this invocation");
+        }
+        if (decision == CapabilityApprovalPort.ApprovalDecision.ALREADY_CONSUMED) {
+            throw failure(CapabilityInvocationException.Code.APPROVAL_ALREADY_CONSUMED,
+                    "The approval was consumed by another invocation");
         }
         if (decision == CapabilityApprovalPort.ApprovalDecision.PENDING) {
             throw failure(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
