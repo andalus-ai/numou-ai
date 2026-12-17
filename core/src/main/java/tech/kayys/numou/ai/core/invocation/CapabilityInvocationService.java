@@ -38,6 +38,12 @@ public final class CapabilityInvocationService {
         Objects.requireNonNull(command, "command");
         validateContext(context);
 
+        boolean capabilityAvailable = registry.discoverEnabled().stream()
+                .anyMatch(manifest -> manifest.capabilityId().equals(command.capabilityId()));
+        if (!capabilityAvailable) {
+            throw failure(CapabilityInvocationException.Code.CAPABILITY_UNAVAILABLE,
+                    "Capability is not enabled or available");
+        }
         OperationDescriptor descriptor = registry
                 .resolveEnabledOperation(command.capabilityId(), command.operationId())
                 .orElseThrow(() -> failure(CapabilityInvocationException.Code.OPERATION_NOT_FOUND,
@@ -51,7 +57,7 @@ public final class CapabilityInvocationService {
         try {
             decision = authorization.authorize(context, command.capabilityId(), descriptor);
         } catch (RuntimeException exception) {
-            throw new CapabilityInvocationException(CapabilityInvocationException.Code.FORBIDDEN,
+            throw new CapabilityInvocationException(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
                     "Authorization could not be established", exception);
         }
         if (decision == null || !decision.allowed()) {
