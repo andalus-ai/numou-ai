@@ -48,6 +48,17 @@ Repository-wide instructions for human and AI contributors.
 - HIGH/CRITICAL EXECUTE operations must declare an approval-policy reference. The reference is metadata; approval must still be recorded by the authorized approval owner.
 - Keep registry ports transport-neutral. In-memory implementations are suitable for tests/composition only; do not treat them as distributed or durable registries.
 
+## Capability invocation rules
+
+- Route capability execution through the core invocation service; do not dispatch directly from an agent, prompt, model output, or transport handler.
+- Resolve only enabled capabilities and operations. Return safe unavailable/not-found errors without leaking registry internals.
+- Build `RequestContext` at a trusted ingress from authenticated identity and authoritative tenant resolution. Never deserialize it from model output or accept caller-supplied permission claims as proof.
+- Call the authorization port for every invocation. Authorization adapters must use current Numou Security/domain policy and fail closed on errors, missing tenant context, stale identity, or indeterminate decisions.
+- Perform authorization before any domain operation handler is called.
+- For HIGH/CRITICAL EXECUTE operations, require an authoritative APPROVED decision from the approval owner. PENDING, REJECTED, missing, or unavailable approval must block dispatch.
+- Dispatch READ, PROPOSE, and EXECUTE through distinct methods. PROPOSE must not commit state; EXECUTE must call the owning domain public API, which revalidates invariants and owns its transaction.
+- The invocation service is orchestration, not a substitute for tenant enforcement, authorization, approval records, input schema validation, idempotency enforcement, or domain invariants.
+
 ## Integration contracts
 
 - Prefer versioned REST/gRPC APIs, asynchronous events, and explicit tool schemas.
