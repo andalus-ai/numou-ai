@@ -140,3 +140,22 @@ Invocation behavior is now:
 `READ` operations do not require or consume an idempotency key. Store/fingerprint failures fail closed for mutating operations. The test suite includes replay, payload conflict, in-progress duplicate, missing key, unavailable store, and concurrent duplicate suppression.
 
 Important limitations: this increment defines the atomic storage contract and invocation enforcement, not a production database implementation. The in-memory test store is test-only. The store adapter must provide a unique constraint/transaction or equivalent cross-node atomic primitive and durable result storage. If the domain call fails or the process crashes after the claim, the claim remains unresolved; if the domain commits but completion persistence fails, callers receive an unavailable error while the claim remains unresolved. A reconciliation/lease protocol and domain-side idempotency/outbox coordination are required before production deployment. This is not exactly-once execution, and the AI layer cannot close the domain-commit/replay-record crash window by itself.
+
+
+## M0.8.4 implementation update
+
+The approval port now receives the trusted `RequestContext`, the resolved `CapabilityManifest` (including capability version), the resolved `OperationDescriptor`, and the computed `RequestFingerprint`. The fingerprint is computed after authorization and schema validation, before approval lookup, and the same fingerprint is then used for the idempotency claim. This prevents approval and replay logic from independently deriving different request identities.
+
+The approval owner must verify:
+- tenant;
+- service principal and delegated subject from trusted context;
+- capability ID and version;
+- operation identity and declared approval policy;
+- request fingerprint, including canonical payload and schema contract versions;
+- approval expiry, status, and lifecycle.
+
+The port adds explicit outcomes for expired approvals, binding mismatches, and approvals consumed by another invocation. These outcomes fail closed and block dispatch. The approval reference remains manifest/descriptor policy metadata; it is not itself proof of approval.
+
+Retry semantics are important: an approval owner may return `APPROVED` for an already-consumed approval only when it proves the same tenant, idempotency key, and request fingerprint. That permits a completed idempotent retry to reach the replay check without authorizing a second domain dispatch. An approval consumed for any different invocation must be rejected. The approval lookup itself is not an atomic consume operation; single-use consumption must be coordinated by the approval owner with the domain transaction/workflow/outbox.
+
+Tests verify that the approval adapter receives the exact capability version and fingerprint later used by idempotency, and that a binding mismatch blocks dispatch. No approval database, workflow engine, or production approval adapter is introduced in this milestone.
