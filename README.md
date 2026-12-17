@@ -42,8 +42,10 @@ See [Technology and Dependency Audit](docs/architecture/TECHNOLOGY-DEPENDENCY-AU
 
 ## Development
 
-Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
+Read [AGENTS.md](AGENTS.md) before making changes. The initial independent Maven reactor now contains `numou-ai-contracts` and `numou-ai-core`, both targeting Java 21 and intentionally free of Andalus, Quarkus, gRPC, and MCP implementation dependencies. Optional runtime adapters must remain isolated and may use a higher Java baseline when required by their upstream runtime.
+
+Build the current foundation with `mvn clean verify` from the repository root. A Maven Wrapper is not yet committed; CI currently uses the runner-provided Maven installation. Add the wrapper after pinning and verifying the Maven distribution version.
 
 ## Status
 
-This repository is being established. The module names and phases in the architecture document are proposed boundaries, not claims that implementations already exist.
+The initial Java 21 Maven foundation is implemented: `contracts` contains the first transport-neutral execution value types, and `core` contains the first execution application port. Andalus adapters, domain packs, and standalone deployment modules remain planned and are not yet implemented.
