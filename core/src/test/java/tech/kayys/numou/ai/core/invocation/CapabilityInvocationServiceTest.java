@@ -271,11 +271,19 @@ class CapabilityInvocationServiceTest {
     @Test
     void highRiskOperationRequiresApprovalBeforeClaimAndDispatch() {
         AtomicInteger calls = new AtomicInteger();
+        AtomicInteger claims = new AtomicInteger();
+        InvocationIdempotencyPort store = new TestIdempotencyStore() {
+            @Override public synchronized ClaimResult claim(InvocationIdentity identity, RequestFingerprint fp) {
+                claims.incrementAndGet();
+                return super.claim(identity, fp);
+            }
+        };
         var service = service(OperationKind.EXECUTE, RiskClass.HIGH, "finance.approval", allow(),
-                CapabilityApprovalPort.ApprovalDecision.PENDING, operations(calls), new TestIdempotencyStore());
+                CapabilityApprovalPort.ApprovalDecision.PENDING, operations(calls), store);
         assertEquals(CapabilityInvocationException.Code.APPROVAL_REQUIRED,
                 assertThrows(CapabilityInvocationException.class, () -> service.invoke(command(), context)).code());
         assertEquals(0, calls.get());
+        assertEquals(0, claims.get());
     }
 
     private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
