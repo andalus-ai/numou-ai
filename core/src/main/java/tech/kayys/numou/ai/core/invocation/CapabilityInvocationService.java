@@ -192,7 +192,7 @@ public final class CapabilityInvocationService {
             result = dispatch(invocation);
         } catch (RuntimeException exception) {
             audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
-                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.INVALID_REQUEST);
+                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.DOMAIN_OPERATION_FAILED);
             throw exception;
         }
         try {
