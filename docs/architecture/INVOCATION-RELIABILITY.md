@@ -102,3 +102,20 @@ The contracts module now contains:
 The fingerprint helper deliberately does not canonicalize JSON. A later trusted schema/canonicalization adapter must produce deterministic bytes and include payload plus capability/operation/schema contract versions in the envelope. Hashing arbitrary raw JSON is not sufficient because equivalent JSON can have different byte representations.
 
 This increment defines contracts only. It does not yet enforce idempotency, reserve keys atomically, persist results, or change invocation dispatch. Those behaviors belong to M0.8.3 after schema validation and canonical envelope production are defined.
+
+
+## M0.8.2 implementation update
+
+The core now requires an `InputSchemaValidationPort` as part of `CapabilityInvocationService` construction. Invocation order is:
+
+1. Resolve enabled capability and operation.
+2. Ask the authorization owner for a current decision.
+3. Validate input against the operation descriptor's trusted schema ID and version.
+4. Enforce approval where required.
+5. Dispatch to the owning domain adapter.
+
+Validation failures and schema-registry/provider failures have distinct safe error categories. A null or indeterminate validation result fails closed. Tests cover invalid input, validator unavailability, and the guarantee that unauthorized callers never reach the schema validator.
+
+This is intentionally a provider port, not a bundled JSON Schema engine. A concrete schema registry/validator adapter must be selected and security-reviewed separately, including parser depth/token limits, reference resolution allowlists, schema immutability/versioning, and payload-size limits. No user/model-supplied schema definitions are accepted. The core does not yet prove that arbitrary input strings are syntactically valid JSON; that is the responsibility of the concrete validator adapter.
+
+The validator is injected as a required dependency: there is no permissive default implementation. This is a deliberate fail-closed API change for composition roots.
