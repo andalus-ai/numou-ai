@@ -32,6 +32,8 @@ See [Deployment Modes](docs/architecture/DEPLOYMENT-MODES.md) for embedded plugi
 
 See [Andalus Integration Audit](docs/architecture/ANDALUS-INTEGRATION-AUDIT.md) for verified SDK, plugin, gRPC, MCP, lifecycle, security, and compatibility findings.
 
+See [Integration Contracts](docs/architecture/INTEGRATION-CONTRACTS.md) for the transport-neutral context, capability, tool/action, invocation, approval, error, and compatibility contracts shared by embedded, gRPC, MCP, and HTTP adapters.
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
