@@ -1,6 +1,6 @@
 package tech.kayys.numou.ai.core.port;
 
-import tech.kayys.numou.ai.contracts.CapabilityId;
+import tech.kayys.numou.ai.contracts.CapabilityManifest;
 import tech.kayys.numou.ai.contracts.OperationDescriptor;
 import tech.kayys.numou.ai.contracts.RequestFingerprint;
 
@@ -11,7 +11,7 @@ import tech.kayys.numou.ai.contracts.RequestFingerprint;
  */
 @FunctionalInterface
 public interface InvocationFingerprintPort {
-    RequestFingerprint fingerprint(CapabilityId capabilityId,
+    RequestFingerprint fingerprint(CapabilityManifest capability,
                                    OperationDescriptor operation,
                                    String validatedInputJson);
 }
