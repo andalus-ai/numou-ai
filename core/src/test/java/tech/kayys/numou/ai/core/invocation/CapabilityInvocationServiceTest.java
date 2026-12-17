@@ -70,6 +70,32 @@ class CapabilityInvocationServiceTest {
     }
 
     @Test
+    void reusingTenantKeyForDifferentOperationIsConflict() {
+        AtomicInteger calls = new AtomicInteger();
+        var store = new TestIdempotencyStore();
+        var first = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls), store);
+        first.invoke(command(), context);
+
+        OperationId otherOperation = new OperationId("payment-refund");
+        InMemoryCapabilityRegistry otherRegistry = new InMemoryCapabilityRegistry();
+        OperationDescriptor otherDescriptor = new OperationDescriptor(otherOperation, OperationKind.EXECUTE,
+                "finance.payment.input", "1.0.0", "finance.payment.output", "1.0.0",
+                Set.of("finance.payment.refund"), RiskClass.LOW, null);
+        otherRegistry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
+                "finance", List.of(), List.of(otherDescriptor)), true);
+        var second = new CapabilityInvocationService(otherRegistry, (ctx, cap, op) -> allow(),
+                (ctx, cap, op) -> approved(), operations(calls),
+                (json, schema, version) -> InputSchemaValidationPort.ValidationResult.accepted(),
+                fingerprintPort(), store);
+
+        assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> second.invoke(new CapabilityInvocationService.InvocationCommand(
+                                capability, otherOperation, "{\"amount\":100}"), context)).code());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
     void inProgressDuplicateDoesNotDispatch() {
         AtomicInteger calls = new AtomicInteger();
         var store = new TestIdempotencyStore();
@@ -244,16 +270,17 @@ class CapabilityInvocationServiceTest {
     }
 
     private static class TestIdempotencyStore implements InvocationIdempotencyPort {
-        private final Map<InvocationIdentity, Entry> entries = new HashMap<>();
+        private final Map<TenantKey, Entry> entries = new HashMap<>();
 
         @Override
         public synchronized ClaimResult claim(InvocationIdentity identity, RequestFingerprint fingerprint) {
-            Entry existing = entries.get(identity);
+            TenantKey key = new TenantKey(identity.tenantId(), identity.idempotencyKey());
+            Entry existing = entries.get(key);
             if (existing == null) {
-                entries.put(identity, new Entry(fingerprint));
+                entries.put(key, new Entry(identity, fingerprint));
                 return ClaimResult.claimed();
             }
-            if (!existing.fingerprint.equals(fingerprint)) return ClaimResult.conflict();
+            if (!existing.identity.equals(identity) || !existing.fingerprint.equals(fingerprint)) return ClaimResult.conflict();
             if (existing.result != null) return ClaimResult.completed(existing.result);
             return ClaimResult.inProgress();
         }
@@ -261,17 +288,23 @@ class CapabilityInvocationServiceTest {
         @Override
         public synchronized void complete(InvocationIdentity identity, RequestFingerprint fingerprint,
                                           CapabilityOperationPort.OperationResult result) {
-            Entry entry = entries.get(identity);
-            if (entry == null || !entry.fingerprint.equals(fingerprint) || entry.result != null) {
+            Entry entry = entries.get(new TenantKey(identity.tenantId(), identity.idempotencyKey()));
+            if (entry == null || !entry.identity.equals(identity) || !entry.fingerprint.equals(fingerprint) || entry.result != null) {
                 throw new IllegalStateException("claim ownership lost");
             }
             entry.result = result;
         }
 
+        private record TenantKey(String tenantId, String idempotencyKey) { }
+
         private static final class Entry {
+            private final InvocationIdentity identity;
             private final RequestFingerprint fingerprint;
             private CapabilityOperationPort.OperationResult result;
-            private Entry(RequestFingerprint fingerprint) { this.fingerprint = fingerprint; }
+            private Entry(InvocationIdentity identity, RequestFingerprint fingerprint) {
+                this.identity = identity;
+                this.fingerprint = fingerprint;
+            }
         }
     }
 }
