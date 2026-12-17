@@ -1,0 +1,31 @@
+package tech.kayys.numou.ai.core.invocation;
+
+/** Safe, stable failure categories for capability invocation. */
+public final class CapabilityInvocationException extends RuntimeException {
+    public enum Code {
+        CAPABILITY_UNAVAILABLE,
+        OPERATION_NOT_FOUND,
+        UNAUTHENTICATED_CONTEXT,
+        FORBIDDEN,
+        APPROVAL_REQUIRED,
+        APPROVAL_REJECTED,
+        APPROVAL_UNAVAILABLE,
+        INVALID_REQUEST
+    }
+
+    private final Code code;
+
+    public CapabilityInvocationException(Code code, String message) {
+        super(message);
+        this.code = code;
+    }
+
+    public CapabilityInvocationException(Code code, String message, Throwable cause) {
+        super(message, cause);
+        this.code = code;
+    }
+
+    public Code code() {
+        return code;
+    }
+}
