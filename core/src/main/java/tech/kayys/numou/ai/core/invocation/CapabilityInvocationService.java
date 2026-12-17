@@ -13,6 +13,8 @@ import tech.kayys.numou.ai.core.port.CapabilityAuthorizationPort;
 import tech.kayys.numou.ai.core.port.CapabilityOperationPort;
 import tech.kayys.numou.ai.core.port.CapabilityRegistry;
 import tech.kayys.numou.ai.core.port.InputSchemaValidationPort;
+import tech.kayys.numou.ai.core.port.InvocationFingerprintPort;
+import tech.kayys.numou.ai.core.port.InvocationIdempotencyPort;
 
 import java.util.Objects;
 
