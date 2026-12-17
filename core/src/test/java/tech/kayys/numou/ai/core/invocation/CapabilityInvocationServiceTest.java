@@ -93,6 +93,55 @@ class CapabilityInvocationServiceTest {
         assertEquals(0, calls.get());
     }
 
+
+    @Test
+    void rejectedApprovalBlocksExecution() {
+        AtomicInteger calls = new AtomicInteger();
+        CapabilityInvocationService service = service(OperationKind.EXECUTE, RiskClass.HIGH, "approval",
+                CapabilityAuthorizationPort.AuthorizationDecision.allow(), CapabilityApprovalPort.ApprovalDecision.REJECTED,
+                operations(calls));
+        assertEquals(CapabilityInvocationException.Code.APPROVAL_REJECTED,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void authorizationProviderFailureBlocksExecution() {
+        AtomicInteger calls = new AtomicInteger();
+        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
+        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+                (ctx, cap, op) -> { throw new IllegalStateException("unavailable"); },
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls));
+        assertEquals(CapabilityInvocationException.Code.AUTHORIZATION_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void disabledCapabilityCannotBeInvoked() {
+        AtomicInteger calls = new AtomicInteger();
+        InMemoryCapabilityRegistry registry = registry(OperationKind.READ, RiskClass.LOW, null);
+        registry.setEnabled(capability, false);
+        CapabilityInvocationService service = new CapabilityInvocationService(registry,
+                (ctx, cap, op) -> CapabilityAuthorizationPort.AuthorizationDecision.allow(),
+                (ctx, cap, op) -> CapabilityApprovalPort.ApprovalDecision.NOT_FOUND, operations(calls));
+        assertEquals(CapabilityInvocationException.Code.CAPABILITY_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+    }
+
+    private InMemoryCapabilityRegistry registry(OperationKind kind, RiskClass risk, String approvalRef) {
+        InMemoryCapabilityRegistry registry = new InMemoryCapabilityRegistry();
+        OperationDescriptor descriptor = new OperationDescriptor(operationId, kind, "in", "1.0.0", "out", "1.0.0",
+                Set.of("finance.payment.post"), risk, approvalRef);
+        registry.register(new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"),
+                "finance", List.of(), List.of(descriptor)), true);
+        return registry;
+    }
+
     private CapabilityInvocationService service(OperationKind kind, RiskClass risk, String approvalRef,
                                                   CapabilityAuthorizationPort.AuthorizationDecision auth,
                                                   CapabilityApprovalPort.ApprovalDecision approval,
