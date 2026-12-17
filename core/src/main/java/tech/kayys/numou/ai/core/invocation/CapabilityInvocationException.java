@@ -11,7 +11,9 @@ public final class CapabilityInvocationException extends RuntimeException {
         APPROVAL_REQUIRED,
         APPROVAL_REJECTED,
         APPROVAL_UNAVAILABLE,
-        INVALID_REQUEST
+        INVALID_REQUEST,
+        INPUT_SCHEMA_INVALID,
+        INPUT_SCHEMA_UNAVAILABLE
     }
 
     private final Code code;
