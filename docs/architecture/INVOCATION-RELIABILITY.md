@@ -119,3 +119,24 @@ Validation failures and schema-registry/provider failures have distinct safe err
 This is intentionally a provider port, not a bundled JSON Schema engine. A concrete schema registry/validator adapter must be selected and security-reviewed separately, including parser depth/token limits, reference resolution allowlists, schema immutability/versioning, and payload-size limits. No user/model-supplied schema definitions are accepted. The core does not yet prove that arbitrary input strings are syntactically valid JSON; that is the responsibility of the concrete validator adapter.
 
 The validator is injected as a required dependency: there is no permissive default implementation. This is a deliberate fail-closed API change for composition roots.
+
+
+## M0.8.3 implementation update
+
+Core now requires two additional ports for mutating operations:
+
+- `InvocationFingerprintPort` produces a `RequestFingerprint` from the trusted capability manifest, operation descriptor, and validated input. The production implementation must construct deterministic canonical envelope bytes and include capability version, operation identity/version, schema identity/version, and canonical payload. It must not hash arbitrary raw JSON bytes.
+- `InvocationIdempotencyPort` exposes atomic `claim` and `complete` operations. Claim outcomes are `CLAIMED`, `COMPLETED` (with stored result), `IN_PROGRESS`, and `CONFLICT`. The backing adapter must implement these atomically across all application instances.
+
+Invocation behavior is now:
+
+1. Authenticate/validate trusted context, resolve enabled capability and operation.
+2. Authorize, validate input schema, and enforce any required approval.
+3. For `PROPOSE` and `EXECUTE`, require an idempotency key and derive the tenant/capability/operation identity.
+4. Compute the request fingerprint and atomically claim the identity.
+5. Replay a completed result; reject in-progress and conflicting requests; dispatch only for a new claim.
+6. Persist the successful result against the same identity/fingerprint before returning it.
+
+`READ` operations do not require or consume an idempotency key. Store/fingerprint failures fail closed for mutating operations. The test suite includes replay, payload conflict, in-progress duplicate, missing key, unavailable store, and concurrent duplicate suppression.
+
+Important limitations: this increment defines the atomic storage contract and invocation enforcement, not a production database implementation. The in-memory test store is test-only. The store adapter must provide a unique constraint/transaction or equivalent cross-node atomic primitive and durable result storage. If the domain call fails or the process crashes after the claim, the claim remains unresolved; if the domain commits but completion persistence fails, callers receive an unavailable error while the claim remains unresolved. A reconciliation/lease protocol and domain-side idempotency/outbox coordination are required before production deployment. This is not exactly-once execution, and the AI layer cannot close the domain-commit/replay-record crash window by itself.
