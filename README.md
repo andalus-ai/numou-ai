@@ -38,6 +38,8 @@ See [Integration Contracts](docs/architecture/INTEGRATION-CONTRACTS.md) for the 
 
 See [Core Contract Design](docs/architecture/CORE-CONTRACT-DESIGN.md) for implementation-oriented module boundaries, application ports, execution/event semantics, error taxonomy, and M0.3 acceptance criteria.
 
+See [Technology and Dependency Audit](docs/architecture/TECHNOLOGY-DEPENDENCY-AUDIT.md) for the inspected Andalus Maven/Java/Quarkus baseline, artifact publication gaps, proposed independent Numou AI reactor, and adapter dependency gates.
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
