@@ -10,6 +10,7 @@ import tech.kayys.numou.ai.core.port.CapabilityApprovalPort;
 import tech.kayys.numou.ai.core.port.CapabilityAuthorizationPort;
 import tech.kayys.numou.ai.core.port.CapabilityOperationPort;
 import tech.kayys.numou.ai.core.port.CapabilityRegistry;
+import tech.kayys.numou.ai.core.port.InputSchemaValidationPort;
 
 import java.util.Objects;
 
@@ -22,15 +23,18 @@ public final class CapabilityInvocationService {
     private final CapabilityAuthorizationPort authorization;
     private final CapabilityApprovalPort approvals;
     private final CapabilityOperationPort operations;
+    private final InputSchemaValidationPort inputSchemas;
 
     public CapabilityInvocationService(CapabilityRegistry registry,
                                        CapabilityAuthorizationPort authorization,
                                        CapabilityApprovalPort approvals,
-                                       CapabilityOperationPort operations) {
+                                       CapabilityOperationPort operations,
+                                       InputSchemaValidationPort inputSchemas) {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.authorization = Objects.requireNonNull(authorization, "authorization");
         this.approvals = Objects.requireNonNull(approvals, "approvals");
         this.operations = Objects.requireNonNull(operations, "operations");
+        this.inputSchemas = Objects.requireNonNull(inputSchemas, "inputSchemas");
     }
 
     public CapabilityOperationPort.OperationResult invoke(InvocationCommand command,
@@ -63,6 +67,23 @@ public final class CapabilityInvocationService {
         if (decision == null || !decision.allowed()) {
             throw failure(CapabilityInvocationException.Code.FORBIDDEN,
                     "Caller is not authorized for this operation");
+        }
+
+        final InputSchemaValidationPort.ValidationResult validation;
+        try {
+            validation = inputSchemas.validate(command.inputJson(),
+                    descriptor.inputSchemaId(), descriptor.inputSchemaVersion());
+        } catch (RuntimeException exception) {
+            throw new CapabilityInvocationException(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
+                    "Input contract validation is unavailable", exception);
+        }
+        if (validation == null) {
+            throw failure(CapabilityInvocationException.Code.INPUT_SCHEMA_UNAVAILABLE,
+                    "Input contract validation returned no decision");
+        }
+        if (!validation.valid()) {
+            throw failure(CapabilityInvocationException.Code.INPUT_SCHEMA_INVALID,
+                    "Input does not satisfy the operation contract");
         }
 
         enforceApprovalIfRequired(context, command.capabilityId(), descriptor);
