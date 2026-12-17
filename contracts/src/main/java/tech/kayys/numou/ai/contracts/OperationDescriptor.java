@@ -30,8 +30,10 @@ public record OperationDescriptor(
         if (approvalPolicyRef != null && approvalPolicyRef.isBlank()) {
             throw new IllegalArgumentException("approvalPolicyRef must be null or non-blank");
         }
-        if (kind == OperationKind.READ && riskClass == RiskClass.CRITICAL) {
-            throw new IllegalArgumentException("READ operations cannot be classified as CRITICAL");
+        if (kind == OperationKind.EXECUTE
+                && (riskClass == RiskClass.HIGH || riskClass == RiskClass.CRITICAL)
+                && approvalPolicyRef == null) {
+            throw new IllegalArgumentException("HIGH/CRITICAL EXECUTE operations require an approval policy reference");
         }
     }
 
