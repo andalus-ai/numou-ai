@@ -215,7 +215,7 @@ public final class CapabilityInvocationService {
         try {
             audit.append(InvocationAuditEvent.create(context, manifest.capabilityId(),
                     manifest.version().toString(), descriptor.operationId(), descriptor.kind(),
-                    stage, outcome, fingerprint == null ? null : fingerprint.value(),
+                    stage, outcome, fingerprint == null ? null : fingerprint.sha256(),
                     failureCode == null ? null : failureCode.name()));
         } catch (RuntimeException exception) {
             throw new CapabilityInvocationException(CapabilityInvocationException.Code.AUDIT_UNAVAILABLE,
