@@ -62,6 +62,14 @@ The registry does not authenticate callers or authorize operations. Required per
 
 See [Capability Foundation](docs/architecture/CAPABILITY-FOUNDATION.md) for the contract and lifecycle rules. The in-memory registry is a composition/testing implementation, not a distributed registry or durable store.
 
+## Capability invocation and authorization boundary (M0.7)
+
+The core now includes a capability invocation service with separate ports for current authorization, approval verification, and domain operation dispatch. Invocation resolves only enabled capabilities, requires a complete request context, authorizes before dispatch, and fails closed when authorization or approval cannot be established.
+
+READ, PROPOSE, and EXECUTE dispatch through distinct domain adapter methods. HIGH/CRITICAL EXECUTE operations require an approval-policy reference and an authoritative APPROVED result before dispatch. The invocation layer does not own business transactions, create approval records, or implement Numou Security policy.
+
+See [Capability Invocation and Authorization](docs/architecture/CAPABILITY-INVOCATION-AUTHORIZATION.md).
+
 ## Status
 
-The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports and an in-memory capability registry. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
+The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports, an in-memory capability registry, and a guarded capability invocation service. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
