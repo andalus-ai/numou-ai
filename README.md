@@ -30,6 +30,8 @@ See [Architecture Overview](docs/architecture/OVERVIEW.md) for repository bounda
 
 See [Deployment Modes](docs/architecture/DEPLOYMENT-MODES.md) for embedded plugin, standalone service, native gRPC, MCP, hybrid deployment, optional module boundaries, and shared integration rules.
 
+See [Andalus Integration Audit](docs/architecture/ANDALUS-INTEGRATION-AUDIT.md) for verified SDK, plugin, gRPC, MCP, lifecycle, security, and compatibility findings.
+
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before making changes. The first engineering milestone is an architecture and contract inventory against the current Andalus runtime and the relevant Numou capability repositories. Do not scaffold every proposed module before that inventory is complete.
