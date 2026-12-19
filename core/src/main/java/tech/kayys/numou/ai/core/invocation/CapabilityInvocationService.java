@@ -54,7 +54,15 @@ public final class CapabilityInvocationService {
 
     public CapabilityOperationPort.OperationResult invoke(InvocationCommand command,
                                                             RequestContext context) {
+        return invoke(command, context, InvocationControl.defaultControl());
+    }
+
+    public CapabilityOperationPort.OperationResult invoke(InvocationCommand command,
+                                                            RequestContext context,
+                                                            InvocationControl control) {
         Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(control, "control");
+        checkControl(control);
         validateContext(context);
 
         var manifest = registry.discoverEnabled().stream()
@@ -72,7 +80,7 @@ public final class CapabilityInvocationService {
 
         CapabilityOperationPort.OperationInvocation invocation =
                 new CapabilityOperationPort.OperationInvocation(
-                        context, command.capabilityId(), descriptor, command.inputJson());
+                        context, command.capabilityId(), descriptor, command.inputJson(), control);
 
         final CapabilityAuthorizationPort.AuthorizationDecision decision;
         try {
@@ -141,17 +149,29 @@ public final class CapabilityInvocationService {
             }
         }
 
+        checkControl(control);
         enforceApprovalIfRequired(context, manifest, descriptor, fingerprint);
+        checkControl(control);
 
         if (descriptor.kind() == OperationKind.READ) {
+            checkControl(control);
             audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.DISPATCH,
                     InvocationAuditEvent.Outcome.STARTED, null);
-            CapabilityOperationPort.OperationResult readResult = dispatch(invocation);
+            CapabilityOperationPort.OperationResult readResult;
+            try {
+                readResult = dispatch(invocation);
+            } catch (RuntimeException exception) {
+                CapabilityInvocationException mapped = mapDomainFailure(exception);
+                audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.DISPATCH,
+                        InvocationAuditEvent.Outcome.FAILED, mapped.code());
+                throw mapped;
+            }
             audit(context, manifest, descriptor, null, InvocationAuditEvent.Stage.DISPATCH,
                     InvocationAuditEvent.Outcome.COMPLETED, null);
             return readResult;
         }
 
+        checkControl(control);
         final InvocationIdempotencyPort.ClaimResult claim;
         try {
             claim = idempotency.claim(identity, fingerprint);
@@ -189,15 +209,17 @@ public final class CapabilityInvocationService {
                     InvocationAuditEvent.Stage.IDEMPOTENCY, InvocationAuditEvent.Outcome.CLAIMED, null);
         }
 
+        checkControl(control);
         audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
                 InvocationAuditEvent.Outcome.STARTED, null);
         final CapabilityOperationPort.OperationResult result;
         try {
             result = dispatch(invocation);
         } catch (RuntimeException exception) {
+            CapabilityInvocationException mapped = mapDomainFailure(exception);
             audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
-                    InvocationAuditEvent.Outcome.FAILED, CapabilityInvocationException.Code.DOMAIN_OPERATION_FAILED);
-            throw exception;
+                    InvocationAuditEvent.Outcome.FAILED, mapped.code());
+            throw mapped;
         }
         try {
             idempotency.complete(identity, fingerprint, result);
@@ -212,6 +234,55 @@ public final class CapabilityInvocationService {
         audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
                 InvocationAuditEvent.Outcome.COMPLETED, null);
         return result;
+    }
+
+    private static void checkControl(InvocationControl control) {
+        try {
+            control.check();
+        } catch (InvocationTerminatedException exception) {
+            CapabilityInvocationException.Code code = exception.reason()
+                    == InvocationTerminatedException.Reason.CANCELLED
+                    ? CapabilityInvocationException.Code.CANCELLED
+                    : CapabilityInvocationException.Code.DEADLINE_EXCEEDED;
+            throw new CapabilityInvocationException(code,
+                    code == CapabilityInvocationException.Code.CANCELLED
+                            ? "Invocation cancellation was requested" : "Invocation deadline was exceeded",
+                    exception, false);
+        }
+    }
+
+    private static CapabilityInvocationException mapDomainFailure(RuntimeException exception) {
+        if (exception instanceof InvocationTerminatedException terminated) {
+            CapabilityInvocationException.Code code = terminated.reason()
+                    == InvocationTerminatedException.Reason.CANCELLED
+                    ? CapabilityInvocationException.Code.CANCELLED
+                    : CapabilityInvocationException.Code.DEADLINE_EXCEEDED;
+            return new CapabilityInvocationException(code,
+                    code == CapabilityInvocationException.Code.CANCELLED
+                            ? "Invocation was cancelled" : "Invocation deadline was exceeded",
+                    terminated, false);
+        }
+        if (exception instanceof DomainOperationException domain) {
+            return switch (domain.category()) {
+                case VALIDATION, REJECTED -> new CapabilityInvocationException(
+                        CapabilityInvocationException.Code.DOMAIN_REJECTED,
+                        "The domain operation was rejected", domain, false);
+                case CONFLICT -> new CapabilityInvocationException(
+                        CapabilityInvocationException.Code.DOMAIN_CONFLICT,
+                        "The domain operation conflicts with current state", domain, false);
+                case UNAVAILABLE, TIMEOUT -> new CapabilityInvocationException(
+                        CapabilityInvocationException.Code.DOMAIN_UNAVAILABLE,
+                        "The domain service is temporarily unavailable", domain, domain.retryable());
+                case CANCELLED -> new CapabilityInvocationException(
+                        CapabilityInvocationException.Code.CANCELLED,
+                        "The domain operation was cancelled", domain, false);
+                case UNKNOWN -> new CapabilityInvocationException(
+                        CapabilityInvocationException.Code.DOMAIN_OPERATION_FAILED,
+                        "The domain operation failed", domain, domain.retryable());
+            };
+        }
+        return new CapabilityInvocationException(CapabilityInvocationException.Code.DOMAIN_OPERATION_FAILED,
+                "The domain operation failed", exception, false);
     }
 
     private void audit(RequestContext context, tech.kayys.numou.ai.contracts.CapabilityManifest manifest,
