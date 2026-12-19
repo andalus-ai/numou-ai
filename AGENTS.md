@@ -1,3 +1,4 @@
+- `CapabilityInvocationService` has a preferred constructor using `LeasedInvocationIdempotencyPort`; new integrations must use it with a durable fenced adapter. The legacy `InvocationIdempotencyPort` constructor is migration-only and must not be selected for new deployments. Fake in-memory lease tests do not establish production safety. Do not remove compatibility until callers are migrated; do not enable production writes until durable lease/fencing, domain transaction idempotency/outbox, recovery, and pre-dispatch audit are verified.
 # AGENTS.md
 
 Repository-wide instructions for human and AI contributors.
