@@ -22,20 +22,33 @@ public final class CapabilityInvocationException extends RuntimeException {
         IDEMPOTENCY_IN_PROGRESS,
         IDEMPOTENCY_UNAVAILABLE,
         DOMAIN_OPERATION_FAILED,
+        DOMAIN_REJECTED,
+        DOMAIN_CONFLICT,
+        DOMAIN_UNAVAILABLE,
+        DEADLINE_EXCEEDED,
+        CANCELLED,
         AUDIT_UNAVAILABLE
     }
 
     private final Code code;
+    private final boolean retryable;
 
     public CapabilityInvocationException(Code code, String message) {
         super(message);
-        this.code = code;
+        this(code, message, null, false);
     }
 
     public CapabilityInvocationException(Code code, String message, Throwable cause) {
+        this(code, message, cause, false);
+    }
+
+    public CapabilityInvocationException(Code code, String message, Throwable cause, boolean retryable) {
         super(message, cause);
         this.code = code;
+        this.retryable = retryable;
     }
+
+    public boolean retryable() { return retryable; }
 
     public Code code() {
         return code;
