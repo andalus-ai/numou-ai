@@ -33,6 +33,7 @@ public final class CapabilityInvocationService {
     private final InputSchemaValidationPort inputSchemas;
     private final InvocationFingerprintPort fingerprints;
     private final InvocationIdempotencyPort idempotency;
+    private final LeasedCapabilityDispatcher leasedDispatcher;
     private final InvocationAuditPort audit;
 
     public CapabilityInvocationService(CapabilityRegistry registry,
@@ -50,6 +51,31 @@ public final class CapabilityInvocationService {
         this.inputSchemas = Objects.requireNonNull(inputSchemas, "inputSchemas");
         this.fingerprints = Objects.requireNonNull(fingerprints, "fingerprints");
         this.idempotency = Objects.requireNonNull(idempotency, "idempotency");
+        this.leasedDispatcher = null;
+        this.audit = Objects.requireNonNull(audit, "audit");
+    }
+
+    /**
+     * Preferred constructor for deployments using a durable, fenced lease store.
+     * The legacy constructor remains temporarily for source migration only.
+     */
+    public CapabilityInvocationService(CapabilityRegistry registry,
+                                       CapabilityAuthorizationPort authorization,
+                                       CapabilityApprovalPort approvals,
+                                       CapabilityOperationPort operations,
+                                       InputSchemaValidationPort inputSchemas,
+                                       InvocationFingerprintPort fingerprints,
+                                       tech.kayys.numou.ai.core.port.LeasedInvocationIdempotencyPort idempotency,
+                                       InvocationAuditPort audit) {
+        this.registry = Objects.requireNonNull(registry, "registry");
+        this.authorization = Objects.requireNonNull(authorization, "authorization");
+        this.approvals = Objects.requireNonNull(approvals, "approvals");
+        this.operations = Objects.requireNonNull(operations, "operations");
+        this.inputSchemas = Objects.requireNonNull(inputSchemas, "inputSchemas");
+        this.fingerprints = Objects.requireNonNull(fingerprints, "fingerprints");
+        this.idempotency = null;
+        this.leasedDispatcher = new LeasedCapabilityDispatcher(
+                Objects.requireNonNull(idempotency, "idempotency"), operations);
         this.audit = Objects.requireNonNull(audit, "audit");
     }
 
@@ -174,6 +200,26 @@ public final class CapabilityInvocationService {
         }
 
         checkControl(control);
+        if (leasedDispatcher != null) {
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
+                    InvocationAuditEvent.Outcome.CLAIMED, null);
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                    InvocationAuditEvent.Outcome.STARTED, null);
+            final CapabilityOperationPort.OperationResult leasedResult;
+            try {
+                leasedResult = leasedDispatcher.dispatch(invocation);
+            } catch (RuntimeException exception) {
+                CapabilityInvocationException mapped = exception instanceof CapabilityInvocationException known
+                        ? known : mapDomainFailure(exception);
+                audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                        InvocationAuditEvent.Outcome.FAILED, mapped.code());
+                throw mapped;
+            }
+            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
+                    InvocationAuditEvent.Outcome.COMPLETED, null);
+            return leasedResult;
+        }
+
         final InvocationIdempotencyPort.ClaimResult claim;
         try {
             claim = idempotency.claim(identity, fingerprint);
