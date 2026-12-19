@@ -174,7 +174,7 @@ This core contract does not provide a database, event broker, retention policy, 
 
 ## M0.8.6 implementation update
 
-Core now supports a trusted per-invocation `InvocationControl` containing an absolute deadline and cooperative `CancellationSignal`. The existing two-argument `invoke(command, context)` entry point remains compatible and applies a 30-second default deadline. Trusted transport/runtime adapters may call the overload that supplies an ingress-established deadline and live cancellation signal; deadlines must not be accepted from model-generated tool arguments.
+Core now supports a trusted per-invocation `InvocationControl` containing an absolute deadline and cooperative `CancellationSignal`. The existing two-argument `invoke(command, context)` entry point remains compatible and applies a 30-second default deadline. Supplied deadlines are capped at five minutes by the core control value, and adapters can read the remaining budget for downstream timeout propagation. Trusted transport/runtime adapters may call the overload that supplies an ingress-established deadline and live cancellation signal; deadlines must not be accepted from model-generated tool arguments.
 
 The service checks control before starting, after policy/approval work, before claiming idempotency, and immediately before dispatch. The control is also propagated in `CapabilityOperationPort.OperationInvocation`, so domain adapters can enforce it during long-running work. Cancellation is cooperative: adapters must poll/check the signal or bind it to their own cancellation mechanism. The core does not create threads, interrupt arbitrary code, or forcibly terminate a running transaction.
 
