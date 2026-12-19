@@ -204,3 +204,31 @@ Recovery follows these rules:
 InvocationRecoveryPort defines the candidate, authoritative outcome, and recovery decision contract. Its implementation must make findExpiredClaims and reconcile safe across nodes and concurrent recovery workers. RETRY_PERMITTED is valid only after a definitive NOT_COMMITTED outcome and an atomic fencing transition. UNKNOWN must never produce RETRY_PERMITTED.
 
 This increment is a contract boundary, not a production recovery worker or database adapter. The current invocation dispatcher/idempotency port is not yet wired to claim leases or fencing, so this interface alone does not make the existing dispatch path crash-safe. Production rollout remains blocked until the durable idempotency adapter, dispatch-start marker, domain-side idempotency/outbox lookup, fencing checks, and recovery worker are implemented and contract-tested together. Cross-service exactly-once execution is still not claimed.
+
+
+## M0.8.8 lease-aware idempotency lifecycle
+
+A separate `LeasedInvocationIdempotencyPort` now defines the ownership-aware lifecycle without silently changing the existing `InvocationIdempotencyPort` contract. It is intended for the next dispatcher integration increment.
+
+The lifecycle is:
+
+1. `acquire(identity, fingerprint, leaseDuration, now)` atomically returns ACQUIRED with an ownership lease, COMPLETED with the stored result, IN_PROGRESS, CONFLICT, or RECOVERY_REQUIRED.
+2. `renew(lease, leaseDuration, now)` extends only the current owner lease and returns the refreshed ownership proof.
+3. `markDispatchStarted(lease, now)` durably marks the transition before the adapter is called.
+4. `markOutcomeUnknown(lease, now)` preserves uncertainty when the adapter may have committed but the caller cannot establish the result.
+5. `complete(lease, result, now)` persists replay data only when the complete ownership tuple remains current.
+
+The lease binds tenant-scoped identity, request fingerprint, opaque claim ID, monotonically increasing fencing token, expiry, and dispatch state. Every mutating transition must compare all ownership fields atomically. Stale lease holders must be rejected, even if their original worker resumes after a pause or network partition.
+
+Adapter requirements:
+
+- Use a database uniqueness constraint for tenant + idempotency key, with capability, operation, and fingerprint bound as immutable metadata.
+- Generate a new fencing token only in the same atomic transaction that transfers ownership.
+- Use the database/coordination store clock for lease expiry decisions; do not trust caller clocks for ownership.
+- Bound lease durations and renewal frequency. Do not permit unbounded leases.
+- Persist DISPATCH_STARTED before calling the domain adapter. A crash after this point is potentially ambiguous.
+- Keep OUTCOME_UNKNOWN unresolved until the owning domain's idempotency record or transactional outbox proves commit or non-commit.
+- A RETRY_PERMITTED decision must invalidate the previous fence before a new owner can dispatch.
+- Require the domain adapter to enforce the same stable idempotency identity in its own transaction boundary. Fencing the AI worker alone cannot stop an already-issued remote request from committing.
+
+This increment adds only the Java contract and value-invariant tests. It does not implement a database adapter, in-memory production store, worker, or dispatcher integration. The current `CapabilityInvocationService` still uses the legacy claim/complete port; do not wire the new port into production until an adapter and domain-side idempotency protocol exist. The next increment must integrate it with dispatch and prove stale-worker rejection, crash recovery, and no unsafe redispatch in multi-threaded tests.
