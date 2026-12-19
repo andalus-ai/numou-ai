@@ -185,3 +185,22 @@ Domain adapters can throw typed `DomainOperationException` outcomes. Core maps t
 Tests cover expired deadlines, cooperative cancellation, permanent rejection, retryable infrastructure failure, safe messages, and prevention of dispatch when control is already terminated.
 
 Limitations: this is cooperative control, not a hard execution sandbox. A blocking adapter that ignores the supplied control cannot be safely stopped by core. Production adapters must propagate remaining deadline budgets to downstream calls, honor cancellation, use domain-side idempotency, and distinguish "not started", "cancelled before commit", "committed", and "outcome unknown". A cancellation request after commit cannot reverse the business operation.
+
+
+## M0.8.7 recovery and reconciliation contract
+
+The core now defines an explicit recovery boundary for abandoned mutating invocations. A recovery candidate carries the tenant-scoped invocation identity, request fingerprint, opaque claim ID, monotonically increasing fencing token, lease expiry, and dispatch state (CLAIMED_NOT_DISPATCHED, DISPATCH_STARTED, or OUTCOME_UNKNOWN).
+
+Recovery follows these rules:
+
+1. A worker may inspect only claims whose lease has expired according to the storage adapter's authoritative clock/transaction.
+2. Expiry is a liveness signal, not proof that the domain operation did not commit. Never redispatch solely because a lease expired, a caller timed out, or a worker disappeared.
+3. Resolve the outcome through the owning Numou domain service or its durable transaction/outbox record, using the stable tenant/idempotency identity. Do not infer it from AI logs or exception text.
+4. If the authoritative domain record proves commit, reconcile the stored result as COMPLETED so future retries replay it.
+5. Permit retry only when the authoritative domain record proves no commit and the recovery store atomically advances the fencing token / invalidates the previous worker before allowing a new claim owner.
+6. If the outcome cannot be proven, keep the invocation unresolved and require later reconciliation or operator review. Do not guess.
+7. Every completion/reconciliation transition must compare the current claim ID and fencing token. A stale worker must not complete, renew, or dispatch after losing ownership.
+
+InvocationRecoveryPort defines the candidate, authoritative outcome, and recovery decision contract. Its implementation must make findExpiredClaims and reconcile safe across nodes and concurrent recovery workers. RETRY_PERMITTED is valid only after a definitive NOT_COMMITTED outcome and an atomic fencing transition. UNKNOWN must never produce RETRY_PERMITTED.
+
+This increment is a contract boundary, not a production recovery worker or database adapter. The current invocation dispatcher/idempotency port is not yet wired to claim leases or fencing, so this interface alone does not make the existing dispatch path crash-safe. Production rollout remains blocked until the durable idempotency adapter, dispatch-start marker, domain-side idempotency/outbox lookup, fencing checks, and recovery worker are implemented and contract-tested together. Cross-service exactly-once execution is still not claimed.
