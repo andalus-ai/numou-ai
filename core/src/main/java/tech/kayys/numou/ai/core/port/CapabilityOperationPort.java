@@ -3,6 +3,7 @@ package tech.kayys.numou.ai.core.port;
 import tech.kayys.numou.ai.contracts.CapabilityId;
 import tech.kayys.numou.ai.contracts.OperationDescriptor;
 import tech.kayys.numou.ai.contracts.RequestContext;
+import tech.kayys.numou.ai.core.invocation.InvocationControl;
 
 /**
  * Typed effect boundary implemented by a Numou domain adapter.
@@ -16,7 +17,13 @@ public interface CapabilityOperationPort {
     OperationResult execute(OperationInvocation invocation);
 
     record OperationInvocation(RequestContext context, CapabilityId capabilityId,
-                               OperationDescriptor operation, String inputJson) { }
+                               OperationDescriptor operation, String inputJson,
+                               InvocationControl control) {
+        public OperationInvocation(RequestContext context, CapabilityId capabilityId,
+                                  OperationDescriptor operation, String inputJson) {
+            this(context, capabilityId, operation, inputJson, InvocationControl.defaultControl());
+        }
+    }
 
     record OperationResult(String outputJson) {
         public OperationResult {
