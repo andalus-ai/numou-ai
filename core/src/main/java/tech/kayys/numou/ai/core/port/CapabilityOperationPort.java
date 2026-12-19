@@ -1,6 +1,8 @@
 package tech.kayys.numou.ai.core.port;
 
 import tech.kayys.numou.ai.contracts.CapabilityId;
+import tech.kayys.numou.ai.contracts.InvocationIdentity;
+import tech.kayys.numou.ai.contracts.RequestFingerprint;
 import tech.kayys.numou.ai.contracts.OperationDescriptor;
 import tech.kayys.numou.ai.contracts.RequestContext;
 import tech.kayys.numou.ai.core.invocation.InvocationControl;
