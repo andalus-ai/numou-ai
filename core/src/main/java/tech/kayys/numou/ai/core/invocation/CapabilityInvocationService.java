@@ -79,10 +79,6 @@ public final class CapabilityInvocationService {
                 .orElseThrow(() -> failure(CapabilityInvocationException.Code.OPERATION_NOT_FOUND,
                         "Capability operation is unavailable"));
 
-        CapabilityOperationPort.OperationInvocation invocation =
-                new CapabilityOperationPort.OperationInvocation(
-                        context, command.capabilityId(), descriptor, command.inputJson(), control);
-
         final CapabilityAuthorizationPort.AuthorizationDecision decision;
         try {
             decision = authorization.authorize(context, command.capabilityId(), descriptor);
@@ -149,6 +145,11 @@ public final class CapabilityInvocationService {
                         "Invocation fingerprint could not be established", exception);
             }
         }
+
+        CapabilityOperationPort.OperationInvocation invocation =
+                new CapabilityOperationPort.OperationInvocation(
+                        context, command.capabilityId(), descriptor, command.inputJson(), control,
+                        identity, fingerprint);
 
         checkControl(control);
         enforceApprovalIfRequired(context, manifest, descriptor, fingerprint);
