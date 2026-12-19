@@ -12,4 +12,11 @@
   <artifactId>numou-ai-contracts</artifactId>
   <name>Numou AI Contracts</name>
   <description>Transport-neutral public contracts for Numou AI.</description>
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>
