@@ -98,3 +98,5 @@ Repository-wide instructions for human and AI contributors.
 - Maintain a capability ownership matrix and an Andalus compatibility matrix.
 - Prefer one coherent PR per milestone, with focused commits, rather than many tiny PRs.
 - Final summaries must list changed files/modules, verification performed, known gaps, upstream changes required, and compatibility implications.
+
+- Invocation adapters must propagate trusted absolute deadlines and cooperative cancellation controls; never trust model-supplied deadlines as authority. Check before dispatch, pass controls to domain adapters, and never assume cancellation or timeout rolls back a committed transaction. Map domain failures to stable safe codes and explicit retryability; never automatically retry mutations without domain idempotency/reconciliation.
