@@ -201,10 +201,6 @@ public final class CapabilityInvocationService {
 
         checkControl(control);
         if (leasedDispatcher != null) {
-            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.IDEMPOTENCY,
-                    InvocationAuditEvent.Outcome.CLAIMED, null);
-            audit(context, manifest, descriptor, fingerprint, InvocationAuditEvent.Stage.DISPATCH,
-                    InvocationAuditEvent.Outcome.STARTED, null);
             final CapabilityOperationPort.OperationResult leasedResult;
             try {
                 leasedResult = leasedDispatcher.dispatch(invocation);
