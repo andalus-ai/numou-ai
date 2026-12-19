@@ -34,7 +34,6 @@ public final class CapabilityInvocationException extends RuntimeException {
     private final boolean retryable;
 
     public CapabilityInvocationException(Code code, String message) {
-        super(message);
         this(code, message, null, false);
     }
 
