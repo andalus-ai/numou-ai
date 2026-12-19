@@ -24,6 +24,73 @@ class CapabilityInvocationServiceTest {
     private final RequestContext context = contextWithKey("idem-1");
 
     @Test
+    void expiredDeadlineBlocksDispatchAndDoesNotClaimIdempotency() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(),
+                operations(calls), new TestIdempotencyStore());
+        var control = new InvocationControl(java.time.Instant.now().minusSeconds(1), CancellationSignal.NONE);
+
+        var failure = assertThrows(CapabilityInvocationException.class,
+                () -> service.invoke(command(), context, control));
+        assertEquals(CapabilityInvocationException.Code.DEADLINE_EXCEEDED, failure.code());
+        assertFalse(failure.retryable());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void cooperativeCancellationBlocksDispatch() {
+        AtomicInteger calls = new AtomicInteger();
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(),
+                operations(calls), new TestIdempotencyStore());
+        var control = new InvocationControl(java.time.Instant.now().plusSeconds(30), () -> true);
+
+        var failure = assertThrows(CapabilityInvocationException.class,
+                () -> service.invoke(command(), context, control));
+        assertEquals(CapabilityInvocationException.Code.CANCELLED, failure.code());
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void domainInfrastructureFailureMapsToSafeRetryableError() {
+        CapabilityOperationPort failing = new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { throw new AssertionError(); }
+            public OperationResult propose(OperationInvocation invocation) { throw new AssertionError(); }
+            public OperationResult execute(OperationInvocation invocation) {
+                throw new DomainOperationException(DomainOperationException.Category.UNAVAILABLE,
+                        true, new IllegalStateException("private infrastructure detail"));
+            }
+        };
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(),
+                failing, new TestIdempotencyStore());
+
+        var failure = assertThrows(CapabilityInvocationException.class,
+                () -> service.invoke(command(), context));
+        assertEquals(CapabilityInvocationException.Code.DOMAIN_UNAVAILABLE, failure.code());
+        assertTrue(failure.retryable());
+        assertFalse(failure.getMessage().contains("private infrastructure detail"));
+    }
+
+    @Test
+    void domainRejectionIsPermanentAndNotRetryable() {
+        CapabilityOperationPort failing = new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { throw new AssertionError(); }
+            public OperationResult propose(OperationInvocation invocation) { throw new AssertionError(); }
+            public OperationResult execute(OperationInvocation invocation) {
+                throw new DomainOperationException(DomainOperationException.Category.REJECTED,
+                        false, new IllegalStateException("sensitive rejection detail"));
+            }
+        };
+        var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(),
+                failing, new TestIdempotencyStore());
+
+        var failure = assertThrows(CapabilityInvocationException.class,
+                () -> service.invoke(command(), context));
+        assertEquals(CapabilityInvocationException.Code.DOMAIN_REJECTED, failure.code());
+        assertFalse(failure.retryable());
+        assertFalse(failure.getMessage().contains("sensitive rejection detail"));
+    }
+
+    @Test
     void auditRecordsDecisionAndDispatchWithoutPayloadOrIdempotencyKey() {
         java.util.List<tech.kayys.numou.ai.core.audit.InvocationAuditEvent> events =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
