@@ -232,3 +232,11 @@ Adapter requirements:
 - Require the domain adapter to enforce the same stable idempotency identity in its own transaction boundary. Fencing the AI worker alone cannot stop an already-issued remote request from committing.
 
 This increment adds only the Java contract and value-invariant tests. It does not implement a database adapter, in-memory production store, worker, or dispatcher integration. The current `CapabilityInvocationService` still uses the legacy claim/complete port; do not wire the new port into production until an adapter and domain-side idempotency protocol exist. The next increment must integrate it with dispatch and prove stale-worker rejection, crash recovery, and no unsafe redispatch in multi-threaded tests.
+
+## M0.8.9 domain-side idempotency handoff
+
+Mutating OperationInvocation values now carry the exact trusted InvocationIdentity and computed RequestFingerprint used by the AI invocation boundary. READ invocations carry neither. The pair is validated as all-or-nothing, and the identity must match the resolved capability and operation.
+
+Domain adapters must pass this identity and fingerprint to the owning Numou service as idempotency metadata. The domain service must atomically bind the tenant-scoped identity and fingerprint to its own transaction/outbox and replay the authoritative result on duplicate delivery. It must reject a reused identity with a different fingerprint. The AI-side fingerprint is a stable request binding, not a substitute for domain validation or authorization.
+
+This is an additive handoff contract only. It does not implement a domain database adapter, prove cross-service exactly-once execution, or activate the lease-aware idempotency port. The lease-aware dispatcher remains gated on a durable store, domain-side idempotency/outbox evidence, fenced ownership transitions, and recovery contract tests. Existing four- and five-argument OperationInvocation constructors remain available for source compatibility; production mutation dispatch through CapabilityInvocationService supplies the identity/fingerprint pair.
