@@ -40,7 +40,5 @@ class InvocationRecoveryPortTest {
     void unknownOutcomeDoesNotImplyRetry() {
         var outcome = InvocationRecoveryPort.AuthoritativeOutcome.unknown();
         assertEquals(InvocationRecoveryPort.AuthoritativeOutcome.Status.UNKNOWN, outcome.status());
-        assertNotEquals(InvocationRecoveryPort.RecoveryDecision.RETRY_PERMITTED,
-                InvocationRecoveryPort.RecoveryDecision.MANUAL_REVIEW_REQUIRED);
     }
 }
