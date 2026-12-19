@@ -147,6 +147,27 @@ class CapabilityInvocationServiceTest {
     }
 
     @Test
+    void domainAdapterReceivesTrustedIdentityAndFingerprintForMutation() {
+        java.util.concurrent.atomic.AtomicReference<CapabilityOperationPort.OperationInvocation> captured =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        CapabilityOperationPort adapter = new CapabilityOperationPort() {
+            public OperationResult read(OperationInvocation invocation) { return new OperationResult("{\"ok\":true}"); }
+            public OperationResult propose(OperationInvocation invocation) { captured.set(invocation); return new OperationResult("{\"ok\":true}"); }
+            public OperationResult execute(OperationInvocation invocation) { captured.set(invocation); return new OperationResult("{\"ok\":true}"); }
+        };
+        var manifest = new CapabilityManifest(capability, CapabilityVersion.parse("1.0.0"), "finance",
+                List.of(), List.of(descriptor(OperationKind.EXECUTE, RiskClass.LOW, null)));
+        var expectedFingerprint = fingerprintPort().fingerprint(manifest,
+                descriptor(OperationKind.EXECUTE, RiskClass.LOW, null), command().inputJson());
+        service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), adapter,
+                new TestIdempotencyStore()).invoke(command(), context);
+
+        assertNotNull(captured.get());
+        assertEquals(InvocationIdentity.from(context, capability, operationId), captured.get().identity());
+        assertEquals(expectedFingerprint, captured.get().fingerprint());
+    }
+
+    @Test
     void mutatingOperationRequiresIdempotencyKey() {
         AtomicInteger calls = new AtomicInteger();
         var service = service(OperationKind.EXECUTE, RiskClass.LOW, null, allow(), approved(), operations(calls),
