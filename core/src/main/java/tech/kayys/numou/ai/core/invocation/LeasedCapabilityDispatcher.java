@@ -75,8 +75,10 @@ public final class LeasedCapabilityDispatcher {
         }
 
         var lease = acquisition.lease();
+        // If the caller is already terminated, retain the safe
+        // CLAIMED_NOT_DISPATCHED state; recovery may prove no domain call occurred.
+        invocation.control().check();
         try {
-            invocation.control().check();
             // Persist the dispatch boundary before calling domain code. A crash
             // after this transition is ambiguous and must be reconciled.
             lease = idempotency.markDispatchStarted(lease, clock.instant());
