@@ -1,6 +1,7 @@
 package tech.kayys.numou.ai.core.invocation;
 
 import tech.kayys.numou.ai.contracts.CapabilityId;
+import tech.kayys.numou.ai.contracts.CapabilityManifest;
 import tech.kayys.numou.ai.contracts.OperationDescriptor;
 import tech.kayys.numou.ai.contracts.OperationId;
 import tech.kayys.numou.ai.contracts.InvocationIdentity;
