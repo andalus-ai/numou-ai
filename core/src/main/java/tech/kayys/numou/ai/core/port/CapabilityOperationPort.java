@@ -16,12 +16,34 @@ public interface CapabilityOperationPort {
 
     OperationResult execute(OperationInvocation invocation);
 
+    /**
+     * Invocation metadata passed to the owning domain adapter. For READ operations
+     * identity and fingerprint are null; mutating operations always carry both.
+     * The adapter must enforce this identity in its own transaction boundary.
+     */
     record OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                OperationDescriptor operation, String inputJson,
-                               InvocationControl control) {
+                               InvocationControl control, InvocationIdentity identity,
+                               RequestFingerprint fingerprint) {
+        public OperationInvocation {
+            if ((identity == null) != (fingerprint == null)) {
+                throw new IllegalArgumentException("identity and fingerprint must be supplied together");
+            }
+            if (identity != null && (!identity.capabilityId().equals(capabilityId)
+                    || !identity.operationId().equals(operation.operationId()))) {
+                throw new IllegalArgumentException("identity does not match the operation");
+            }
+        }
+
+        public OperationInvocation(RequestContext context, CapabilityId capabilityId,
+                                  OperationDescriptor operation, String inputJson,
+                                  InvocationControl control) {
+            this(context, capabilityId, operation, inputJson, control, null, null);
+        }
+
         public OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                   OperationDescriptor operation, String inputJson) {
-            this(context, capabilityId, operation, inputJson, InvocationControl.defaultControl());
+            this(context, capabilityId, operation, inputJson, InvocationControl.defaultControl(), null, null);
         }
     }
 
