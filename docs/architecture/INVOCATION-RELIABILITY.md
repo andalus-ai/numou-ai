@@ -249,3 +249,12 @@ This is an additive handoff contract only. It does not implement a domain databa
 The coordinator is not yet wired into `CapabilityInvocationService`. The existing service continues to use `InvocationIdempotencyPort`; do not treat the new coordinator as the active production path. The next integration step must replace the legacy service path, add durable adapter contract tests for atomic lease/fencing behavior, and verify domain-side idempotency/outbox coordination. The coordinator uses an injected clock for testability, but the durable adapter must use its authoritative persistence clock for lease decisions. A lease duration is a bounded operational policy, not a guarantee that domain execution finishes before expiry.
 
 This increment is orchestration code only. No production database adapter, renewal scheduler, recovery worker, or domain outbox integration is included. It does not provide exactly-once execution.
+
+
+## M0.8.11 service integration (opt-in)
+
+`CapabilityInvocationService` now has a constructor accepting `LeasedInvocationIdempotencyPort`. In this mode, PROPOSE/EXECUTE operations are routed through `LeasedCapabilityDispatcher`; READ remains outside idempotency. The legacy constructor accepting `InvocationIdempotencyPort` is retained temporarily for source compatibility and migration. New deployments should use the leased constructor only when backed by a durable adapter that satisfies the atomic fencing contract.
+
+Focused service tests verify lease acquisition, dispatch-start marking, completion, replay without a second domain call, recovery-required blocking, and unknown-outcome marking after a dispatch failure. These tests use a deterministic in-memory fake and do not prove cross-process atomicity, persistence, or crash recovery.
+
+The leased path is not a production-ready default: no durable database adapter or recovery worker is included. The dispatcher also needs a production audit integration that records the actual lease decision before domain dispatch; do not interpret absence of an audit event as evidence that no dispatch occurred. The legacy constructor should be removed only after all callers migrate and the durable adapter is contract-tested.
