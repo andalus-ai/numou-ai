@@ -179,7 +179,7 @@ class CapabilityInvocationServiceTest {
 
         assertEquals(CapabilityInvocationException.Code.IDEMPOTENCY_CONFLICT,
                 assertThrows(CapabilityInvocationException.class,
-                        () -> service.invoke(new InvocationCommand(capability, operationId, "{\"amount\":200}"), context)).code());
+                        () -> service.invoke(new CapabilityInvocationService.InvocationCommand(capability, operationId, "{\"amount\":200}"), context)).code());
         assertEquals(1, calls.get());
     }
 
@@ -450,8 +450,8 @@ class CapabilityInvocationServiceTest {
         };
     }
 
-    private InvocationCommand command() {
-        return new InvocationCommand(capability, operationId, "{\"amount\":100}");
+    private CapabilityInvocationService.InvocationCommand command() {
+        return new CapabilityInvocationService.InvocationCommand(capability, operationId, "{\"amount\":100}");
     }
 
     private RequestContext contextWithKey(String key) {
