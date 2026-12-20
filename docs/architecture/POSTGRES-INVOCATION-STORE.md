@@ -2,7 +2,7 @@
 
 ## Status
 
-M0.8.12 design baseline. This document defines the first durable reference-store target; it does **not** claim that a PostgreSQL adapter, migration runner, recovery worker, or production deployment exists.
+M0.8.14 implementation slice. The optional `adapters/postgres` module now contains a JDBC lease-store implementation and a V1 schema migration. It does **not** yet include a migration runner, real-PostgreSQL integration/concurrency tests, a recovery worker, durable audit storage, or production enablement.
 
 The contracts and core remain Java 21 and infrastructure-neutral. PostgreSQL belongs in a separate optional adapter module in a later increment.
 
@@ -61,9 +61,9 @@ Use row locks or equivalent serializable/unique-conflict handling so simultaneou
 - Keep approval consumption coordinated with its owning workflow/domain transaction; this store does not own approvals.
 - Store no prompt, raw request payload, bearer token, approval secret, or idempotency key in logs. The idempotency key is persisted only as an opaque indexed value and must be redacted from telemetry.
 
-## Audit boundary still required
+## Audit boundary
 
-The current leased dispatcher does not yet emit a truthful pre-dispatch audit event for the actual acquisition outcome. Before a production adapter is enabled, introduce a lifecycle callback/port so the dispatcher can audit ACQUIRED, REPLAYED, IN_PROGRESS, CONFLICT, and RECOVERY_REQUIRED after the store decision. The ACQUIRED event must be durably accepted before the dispatch marker/domain call; audit failure at that point blocks dispatch. Terminal audit failure after domain commit must never trigger redispatch.
+The leased dispatcher now emits a truthful pre-dispatch callback for ACQUIRED, REPLAYED, IN_PROGRESS, CONFLICT, and RECOVERY_REQUIRED after the store decision. The invocation service maps these to structured audit events; callback failure after ACQUIRED blocks the dispatch marker/domain call. This is only as durable as the injected audit implementation. A durable audit adapter and operational reconciliation remain required before production enablement.
 
 ## Adapter acceptance tests
 
@@ -81,3 +81,12 @@ The PostgreSQL adapter must prove, using a real PostgreSQL instance (prefer Test
 - result-size and retention policies are enforced.
 
 No production use is permitted until these tests, domain-side idempotency/outbox integration, audit lifecycle integration, migration/backup/retention policy, and operational metrics are in place.
+
+
+## M0.8.14 implementation notes
+
+`PostgresLeasedInvocationIdempotencyStore` implements the lease port using JDBC transactions and `SELECT ... FOR UPDATE` for acquisition serialization. New rows begin at fence 1; expired pre-dispatch rows transfer ownership by incrementing the database fence and replacing the claim ID. Expired post-dispatch/unknown rows return `RECOVERY_REQUIRED`. Owner transitions compare tenant/key, capability, operation, fingerprint, claim ID, fencing token, and expected state.
+
+The adapter uses PostgreSQL `clock_timestamp()` for lease decisions and ignores the caller clock argument. Result output is persisted as bounded text to preserve the exact returned JSON representation. The adapter expects the host to apply `V1__invocation_lease.sql` through its chosen migration runner; no Flyway/Liquibase runtime is forced into the module.
+
+This implementation is not yet production-approved. The next gate is real PostgreSQL integration testing (including concurrent acquisition and stale-fence rejection), then recovery/reconciliation and durable audit integration. Domain-side idempotency/outbox remains mandatory.
