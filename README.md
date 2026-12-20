@@ -74,7 +74,7 @@ See [Invocation Reliability and Contract Validation](docs/architecture/INVOCATIO
 
 ## Status
 
-The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports, an in-memory capability registry, and a guarded capability invocation service. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
+The Java 21 Maven foundation now contains transport-neutral execution and capability contracts, core application ports, an in-memory capability registry, and a guarded capability invocation service. An optional PostgreSQL module now provides the first JDBC-backed fenced invocation lease store and V1 schema, with Testcontainers integration tests in progress. Andalus adapters, domain packs, recovery worker, durable audit adapter, distributed capability registry, and standalone deployment modules remain incomplete.
 
 
 ### Optional PostgreSQL invocation store
