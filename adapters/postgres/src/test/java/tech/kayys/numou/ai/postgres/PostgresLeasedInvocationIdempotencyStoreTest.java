@@ -107,6 +107,10 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
                 fingerprint("body"), Duration.ofSeconds(30), Instant.now());
         assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.CONFLICT, changedOperation.status());
 
+        var changedPayload = store.acquire(identity("tenant-a", "same-key", "post"),
+                fingerprint("different-body"), Duration.ofSeconds(30), Instant.now());
+        assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.CONFLICT, changedPayload.status());
+
         var otherTenant = store.acquire(identity("tenant-b", "same-key", "post"),
                 fingerprint("body"), Duration.ofSeconds(30), Instant.now());
         assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.ACQUIRED, otherTenant.status());
@@ -136,8 +140,14 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
         assertTrue(second.lease().fencingToken() > first.lease().fencingToken());
         assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
                 () -> store.markDispatchStarted(first.lease(), Instant.now()));
+        var currentOwner = store.markDispatchStarted(second.lease(), Instant.now());
         assertEquals(LeasedInvocationIdempotencyPort.DispatchState.DISPATCH_STARTED,
-                store.markDispatchStarted(second.lease(), Instant.now()).dispatchState());
+                currentOwner.dispatchState());
+        assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
+                () -> store.complete(first.lease(),
+                        new CapabilityOperationPort.OperationResult("{\\"stale\\":true}"), Instant.now()));
+        assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
+                () -> store.markOutcomeUnknown(first.lease(), Instant.now()));
     }
 
     @Test
