@@ -203,7 +203,19 @@ public final class CapabilityInvocationService {
         if (leasedDispatcher != null) {
             final CapabilityOperationPort.OperationResult leasedResult;
             try {
-                leasedResult = leasedDispatcher.dispatch(invocation);
+                leasedResult = leasedDispatcher.dispatch(invocation, status -> {
+                    InvocationAuditEvent.Outcome outcome = switch (status) {
+                        case ACQUIRED -> InvocationAuditEvent.Outcome.CLAIMED;
+                        case COMPLETED -> InvocationAuditEvent.Outcome.REPLAYED;
+                        case IN_PROGRESS -> InvocationAuditEvent.Outcome.IN_PROGRESS;
+                        case CONFLICT -> InvocationAuditEvent.Outcome.CONFLICT;
+                        case RECOVERY_REQUIRED -> InvocationAuditEvent.Outcome.RECOVERY_REQUIRED;
+                    };
+                    audit(context, manifest, descriptor, fingerprint,
+                            InvocationAuditEvent.Stage.IDEMPOTENCY, outcome,
+                            status == tech.kayys.numou.ai.core.port.LeasedInvocationIdempotencyPort.AcquisitionStatus.RECOVERY_REQUIRED
+                                    ? CapabilityInvocationException.Code.IDEMPOTENCY_UNAVAILABLE : null);
+                });
             } catch (RuntimeException exception) {
                 CapabilityInvocationException mapped = exception instanceof CapabilityInvocationException known
                         ? known : mapDomainFailure(exception);
