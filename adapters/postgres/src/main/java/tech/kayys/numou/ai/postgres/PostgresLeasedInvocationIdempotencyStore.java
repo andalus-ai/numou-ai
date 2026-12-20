@@ -47,7 +47,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
                        request_fingerprint, claim_id, fencing_token, state,
                        lease_expires_at, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, 1, 'CLAIMED_NOT_DISPATCHED',
-                            clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                            clock_timestamp() + (?::double precision * INTERVAL '1 millisecond'),
                             clock_timestamp(), clock_timestamp())
                     ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                     """)) {
@@ -86,7 +86,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
                     UPDATE numou_ai_invocation_lease
                        SET claim_id = ?,
                            fencing_token = fencing_token + 1,
-                           lease_expires_at = clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                           lease_expires_at = clock_timestamp() + (?::double precision * INTERVAL '1 millisecond'),
                            updated_at = clock_timestamp(),
                            record_version = record_version + 1
                      WHERE tenant_id = ? AND idempotency_key = ?
@@ -117,7 +117,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
         return transaction(connection -> {
             try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE numou_ai_invocation_lease
-                       SET lease_expires_at = clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                       SET lease_expires_at = clock_timestamp() + (?::double precision * INTERVAL '1 millisecond'),
                            updated_at = clock_timestamp(),
                            record_version = record_version + 1
                      WHERE tenant_id = ? AND idempotency_key = ?
