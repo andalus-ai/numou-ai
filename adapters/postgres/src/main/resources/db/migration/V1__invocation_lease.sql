@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS numou_ai_invocation_lease (
         state IN ('CLAIMED_NOT_DISPATCHED', 'DISPATCH_STARTED', 'OUTCOME_UNKNOWN', 'COMPLETED')
     ),
     lease_expires_at       timestamptz NOT NULL,
-    result_json            jsonb,
+    result_json            text,
     created_at             timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at             timestamptz NOT NULL DEFAULT clock_timestamp(),
     completed_at           timestamptz,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS numou_ai_invocation_lease (
         OR
         (state <> 'COMPLETED' AND result_json IS NULL AND completed_at IS NULL)
     ),
-    CHECK (result_json IS NULL OR octet_length(result_json::text) <= 1048576)
+    CHECK (result_json IS NULL OR octet_length(result_json) <= 1048576)
 );
 
 CREATE INDEX IF NOT EXISTS idx_numou_ai_invocation_lease_expiry
