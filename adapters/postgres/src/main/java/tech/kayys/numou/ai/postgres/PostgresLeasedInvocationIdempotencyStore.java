@@ -55,7 +55,11 @@ public final class PostgresLeasedInvocationIdempotencyStore
                 insert.setString(5, fingerprint.sha256());
                 insert.setString(6, claimId);
                 insert.setLong(7, leaseMillis);
-                insert.executeUpdate();
+                int inserted = insert.executeUpdate();
+                if (inserted == 1) {
+                    Stored created = selectForUpdate(connection, identity);
+                    return new Acquisition(AcquisitionStatus.ACQUIRED, toLease(created, identity), null);
+                }
             }
 
             Stored row = selectForUpdate(connection, identity);
@@ -102,7 +106,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
                 }
             }
             Stored transferred = selectForUpdate(connection, identity);
-            return new Acquisition(AcquisitionStatus.ACQUIRED, toLease(transferred), null);
+            return new Acquisition(AcquisitionStatus.ACQUIRED, toLease(transferred, identity), null);
         });
     }
 
