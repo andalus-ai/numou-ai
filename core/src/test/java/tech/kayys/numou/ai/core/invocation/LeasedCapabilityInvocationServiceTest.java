@@ -73,8 +73,49 @@ class LeasedCapabilityInvocationServiceTest {
         assertEquals(0, store.completed.get());
     }
 
+    @Test
+    void acquisitionDecisionIsAuditedBeforeDomainDispatch() {
+        var store = new FakeLeaseStore();
+        var calls = new AtomicInteger();
+        var events = new java.util.ArrayList<InvocationAuditEvent>();
+        var service = service(store, operations(calls), events::add);
+
+        service.invoke(command(), context);
+
+        assertEquals(1, calls.get());
+        assertEquals(InvocationAuditEvent.Outcome.CLAIMED, events.get(0).outcome());
+        assertEquals(InvocationAuditEvent.Stage.IDEMPOTENCY, events.get(0).stage());
+        assertTrue(events.stream().anyMatch(e -> e.stage() == InvocationAuditEvent.Stage.DISPATCH
+                && e.outcome() == InvocationAuditEvent.Outcome.COMPLETED));
+    }
+
+    @Test
+    void acquisitionAuditFailureBlocksDomainDispatchAndLeavesClaimPreDispatch() {
+        var store = new FakeLeaseStore();
+        var calls = new AtomicInteger();
+        var service = service(store, operations(calls), event -> {
+            if (event.stage() == InvocationAuditEvent.Stage.IDEMPOTENCY
+                    && event.outcome() == InvocationAuditEvent.Outcome.CLAIMED) {
+                throw new IllegalStateException("audit unavailable");
+            }
+        });
+
+        assertEquals(CapabilityInvocationException.Code.AUDIT_UNAVAILABLE,
+                assertThrows(CapabilityInvocationException.class,
+                        () -> service.invoke(command(), context)).code());
+        assertEquals(0, calls.get());
+        assertEquals(0, store.dispatchStarted.get());
+        assertEquals(0, store.unknown.get());
+    }
+
     private CapabilityInvocationService service(LeasedInvocationIdempotencyPort store,
                                                  CapabilityOperationPort adapter) {
+        return service(store, adapter, event -> { });
+    }
+
+    private CapabilityInvocationService service(LeasedInvocationIdempotencyPort store,
+                                                 CapabilityOperationPort adapter,
+                                                 InvocationAuditPort audit) {
         var registry = new InMemoryCapabilityRegistry();
         var descriptor = new OperationDescriptor(operation, OperationKind.EXECUTE,
                 "finance.payment.input", "1.0.0", "finance.payment.output", "1.0.0",
@@ -89,7 +130,7 @@ class LeasedCapabilityInvocationServiceTest {
                 (manifest, op, json) -> RequestFingerprint.fromCanonicalEnvelope(
                         (manifest.capabilityId().value() + "|" + manifest.version() + "|"
                                 + op.operationId().value() + "|" + json).getBytes(StandardCharsets.UTF_8)),
-                store, event -> { });
+                store, audit);
     }
 
     private CapabilityOperationPort operations(AtomicInteger calls) {
