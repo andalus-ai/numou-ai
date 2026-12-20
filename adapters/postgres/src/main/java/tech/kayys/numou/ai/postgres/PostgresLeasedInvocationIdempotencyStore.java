@@ -201,7 +201,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
                 update.setString(9, expected);
                 if (update.executeUpdate() != 1) throw staleLease();
             }
-            return toLease(selectForUpdate(connection, lease.identity()));
+            return toLease(selectForUpdate(connection, lease.identity()), lease.identity());
         });
     }
 
