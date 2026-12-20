@@ -123,10 +123,10 @@ public final class PostgresLeasedInvocationIdempotencyStore
                     """)) {
                 update.setLong(1, leaseMillis);
                 bindLease(update, lease, 2);
-                update.setString(8, state(lease.dispatchState()));
+                update.setString(9, state(lease.dispatchState()));
                 if (update.executeUpdate() != 1) throw staleLease();
             }
-            return toLease(selectForUpdate(connection, lease.identity()));
+            return toLease(selectForUpdate(connection, lease.identity()), lease.identity());
         });
     }
 
@@ -194,7 +194,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
                     """)) {
                 update.setString(1, next);
                 bindLease(update, lease, 2);
-                update.setString(8, expected);
+                update.setString(9, expected);
                 if (update.executeUpdate() != 1) throw staleLease();
             }
             return toLease(selectForUpdate(connection, lease.identity()));
@@ -231,11 +231,8 @@ public final class PostgresLeasedInvocationIdempotencyStore
         }
     }
 
-    private static Lease toLease(Stored row) {
+    private static Lease toLease(Stored row, InvocationIdentity identity) {
         if (row == null) throw staleLease();
-        InvocationIdentity identity = new InvocationIdentity(
-                row.tenantId, new tech.kayys.numou.ai.contracts.CapabilityId(row.capabilityId),
-                new tech.kayys.numou.ai.contracts.OperationId(row.operationId), row.idempotencyKey);
         return new Lease(identity, new RequestFingerprint(row.fingerprint), row.claimId,
                 row.fencingToken, row.leaseExpiresAt, LeasedInvocationIdempotencyPort.DispatchState.valueOf(row.state));
     }
@@ -281,12 +278,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
         return new StoreException("Lease ownership is stale or the expected state has changed");
     }
 
-    private static <T> T transaction(SqlWork<T> work) {
-        // Replaced by the instance transaction wrapper below at call sites.
-        throw new UnsupportedOperationException("transaction wrapper not initialized");
-    }
-
-    private <T> T transactionInstance(SqlWork<T> work) {
+    private <T> T transaction(SqlWork<T> work) {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try {
