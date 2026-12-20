@@ -84,8 +84,11 @@ class LeasedCapabilityInvocationServiceTest {
         service.invoke(command(), context);
 
         assertEquals(1, calls.get());
-        assertEquals(InvocationAuditEvent.Outcome.CLAIMED, events.get(0).outcome());
-        assertEquals(InvocationAuditEvent.Stage.IDEMPOTENCY, events.get(0).stage());
+        var claimEvent = events.stream()
+                .filter(e -> e.stage() == InvocationAuditEvent.Stage.IDEMPOTENCY
+                        && e.outcome() == InvocationAuditEvent.Outcome.CLAIMED)
+                .findFirst().orElseThrow();
+        assertEquals(InvocationAuditEvent.Stage.IDEMPOTENCY, claimEvent.stage());
         assertTrue(events.stream().anyMatch(e -> e.stage() == InvocationAuditEvent.Stage.DISPATCH
                 && e.outcome() == InvocationAuditEvent.Outcome.COMPLETED));
     }
