@@ -269,3 +269,12 @@ The key uniqueness rule is `(tenant_id, idempotency_key)`; capability, operation
 The proposed adapter must use database transactions/row locking or equivalent atomic compare-and-set, database time, and monotonically increasing fencing tokens. Domain-side transaction/outbox idempotency remains mandatory. The schema design is not an implementation and does not establish production durability.
 
 Before enabling a PostgreSQL adapter, add a dispatcher lifecycle audit hook that records the actual acquisition decision. The acquired event must be durably accepted before dispatch; audit failure blocks dispatch. Terminal audit failure after domain commit must not trigger redispatch.
+
+
+## M0.8.13 implementation update — truthful lease-decision audit
+
+The lease dispatcher now accepts a decision-audit callback and invokes it immediately after the idempotency store returns its actual acquisition decision, before any lease transition or domain dispatch. The service maps ACQUIRED, COMPLETED, IN_PROGRESS, CONFLICT, and RECOVERY_REQUIRED to explicit idempotency audit outcomes. RECOVERY_REQUIRED is now a distinct audit outcome rather than being collapsed into a generic failure.
+
+If audit append fails after ACQUIRED, the dispatcher exits before persisting DISPATCH_STARTED and before calling the domain adapter. The claim remains CLAIMED_NOT_DISPATCHED for safe reconciliation/expiry handling; it is not incorrectly marked OUTCOME_UNKNOWN. A completed replay is audited as REPLAYED and never invokes domain code. Terminal dispatch audit remains separate: failure to append a terminal event after a domain commit must not cause redispatch.
+
+This closes the missing truthful pre-dispatch audit hook for the leased in-process path. It does not provide a durable audit implementation, PostgreSQL lease adapter, recovery worker, or cross-system exactly-once guarantee. Production enablement remains gated on those components and domain-side idempotency/outbox enforcement.
