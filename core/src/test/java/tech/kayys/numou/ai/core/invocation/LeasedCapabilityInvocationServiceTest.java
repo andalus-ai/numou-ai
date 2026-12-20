@@ -3,6 +3,7 @@ package tech.kayys.numou.ai.core.invocation;
 import org.junit.jupiter.api.Test;
 import tech.kayys.numou.ai.contracts.*;
 import tech.kayys.numou.ai.core.port.*;
+import tech.kayys.numou.ai.core.audit.InvocationAuditEvent;
 import tech.kayys.numou.ai.core.registry.InMemoryCapabilityRegistry;
 
 import java.nio.charset.StandardCharsets;
