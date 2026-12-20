@@ -38,7 +38,7 @@ class LeasedCapabilityInvocationServiceTest {
 
         assertEquals(first, replay);
         assertEquals(1, calls.get());
-        assertEquals(1, store.acquireCalls.get());
+        assertEquals(2, store.acquireCalls.get(), "both initial invocation and replay consult the lease store");
         assertEquals(1, store.dispatchStarted.get());
         assertEquals(1, store.completed.get());
         assertEquals(0, store.unknown.get());
