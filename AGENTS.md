@@ -109,4 +109,4 @@ Repository-wide instructions for human and AI contributors.
 
 
 - PostgreSQL is the selected first durable lease-store reference target, but keep it in an optional adapter module; do not add PostgreSQL/JDBC dependencies to `contracts` or `core`. Follow `docs/architecture/POSTGRES-INVOCATION-STORE.md`: uniqueness is tenant + idempotency key, with capability/operation/fingerprint as immutable binding metadata. Use database time and atomic fencing; never use JVM-local locks/counters as a distributed ownership primitive.
-- Before production adapter enablement, add truthful pre-dispatch audit of the actual lease acquisition decision. Audit failure before dispatch blocks the domain call; terminal audit failure after commit must not trigger redispatch.
+- The leased dispatcher must audit the actual store acquisition decision through its pre-dispatch callback before any dispatch marker or domain call. Audit failure after ACQUIRED leaves the claim pre-dispatch and blocks the domain call; terminal audit failure after commit must never trigger redispatch.
