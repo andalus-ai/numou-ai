@@ -42,7 +42,7 @@ See [Technology and Dependency Audit](docs/architecture/TECHNOLOGY-DEPENDENCY-AU
 
 ## Development
 
-Read [AGENTS.md](AGENTS.md) before making changes. The initial independent Maven reactor now contains `numou-ai-contracts` and `numou-ai-core`, both targeting Java 21 and intentionally free of Andalus, Quarkus, gRPC, and MCP implementation dependencies. Optional runtime adapters must remain isolated and may use a higher Java baseline when required by their upstream runtime.
+Read [AGENTS.md](AGENTS.md) before making changes. The independent Maven reactor contains Java 21 `numou-ai-contracts` and `numou-ai-core`, plus an optional JDBC-based `numou-ai-postgres-adapter`. PostgreSQL dependencies and persistence code are isolated from contracts/core; the adapter does not run migrations automatically. Optional runtime adapters must remain isolated and may use a higher Java baseline when required by their upstream runtime.
 
 Build the current foundation with `mvn clean verify` from the repository root. A Maven Wrapper is not yet committed; CI currently uses the runner-provided Maven installation. Add the wrapper after pinning and verifying the Maven distribution version.
 
@@ -75,3 +75,8 @@ See [Invocation Reliability and Contract Validation](docs/architecture/INVOCATIO
 ## Status
 
 The Java 21 Maven foundation now contains transport-neutral execution and capability contracts plus core application ports, an in-memory capability registry, and a guarded capability invocation service. Andalus adapters, domain packs, durable/distributed capability registry, and standalone deployment modules remain planned and are not yet implemented.
+
+
+### Optional PostgreSQL invocation store
+
+The `adapters/postgres` module provides `PostgresLeasedInvocationIdempotencyStore` for durable tenant-scoped mutation leases. Apply `adapters/postgres/src/main/resources/db/migration/V1__invocation_lease.sql` using the host application's migration runner, configure a PostgreSQL-backed `DataSource`, and inject the adapter through the lease-aware invocation-service constructor. Do not use it in production until real PostgreSQL concurrency/fencing tests, recovery integration, durable audit, and domain-side transaction idempotency/outbox are verified.
