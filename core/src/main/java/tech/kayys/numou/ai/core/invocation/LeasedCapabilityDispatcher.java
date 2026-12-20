@@ -6,6 +6,7 @@ import tech.kayys.numou.ai.core.port.LeasedInvocationIdempotencyPort;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Executes one already-authorized, schema-validated mutating invocation under
@@ -39,7 +40,19 @@ public final class LeasedCapabilityDispatcher {
 
     public CapabilityOperationPort.OperationResult dispatch(
             CapabilityOperationPort.OperationInvocation invocation) {
+        return dispatch(invocation, ignored -> { });
+    }
+
+    /**
+     * The decision callback runs after the atomic store decision and before any
+     * dispatch marker or domain call. If it fails, an acquired lease remains
+     * CLAIMED_NOT_DISPATCHED and the domain operation is not invoked.
+     */
+    public CapabilityOperationPort.OperationResult dispatch(
+            CapabilityOperationPort.OperationInvocation invocation,
+            Consumer<LeasedInvocationIdempotencyPort.AcquisitionStatus> decisionAudit) {
         Objects.requireNonNull(invocation, "invocation");
+        Objects.requireNonNull(decisionAudit, "decisionAudit");
         if (invocation.identity() == null || invocation.fingerprint() == null) {
             throw new IllegalArgumentException("A leased mutation requires identity and fingerprint");
         }
@@ -54,6 +67,9 @@ public final class LeasedCapabilityDispatcher {
         if (acquisition == null || acquisition.status() == null) {
             throw unavailable("Invocation lease store returned no decision", null);
         }
+
+        // Audit the real store decision before changing lease state or dispatching.
+        decisionAudit.accept(acquisition.status());
 
         switch (acquisition.status()) {
             case COMPLETED:
