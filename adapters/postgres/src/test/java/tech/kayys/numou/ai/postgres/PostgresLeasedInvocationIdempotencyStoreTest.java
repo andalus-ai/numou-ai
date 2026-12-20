@@ -145,7 +145,7 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
                 currentOwner.dispatchState());
         assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
                 () -> store.complete(first.lease(),
-                        new CapabilityOperationPort.OperationResult("{\\"stale\\":true}"), Instant.now()));
+                        new CapabilityOperationPort.OperationResult("{\"stale\":true}"), Instant.now()));
         assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
                 () -> store.markOutcomeUnknown(first.lease(), Instant.now()));
     }
