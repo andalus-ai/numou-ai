@@ -246,7 +246,7 @@ This is an additive handoff contract only. It does not implement a domain databa
 
 `LeasedCapabilityDispatcher` is an additive core coordinator for a mutating invocation that has already passed authorization, schema validation, and approval. It acquires a lease, handles replay/conflict/in-progress/recovery-required decisions, persists `DISPATCH_STARTED` before invoking PROPOSE/EXECUTE, and completes through the same lease ownership proof. If dispatch or completion becomes uncertain, it attempts to mark the claim `OUTCOME_UNKNOWN` and never releases it for blind retry. A caller already cancelled/expired before the dispatch marker leaves the claim in `CLAIMED_NOT_DISPATCHED`.
 
-The coordinator is not yet wired into `CapabilityInvocationService`. The existing service continues to use `InvocationIdempotencyPort`; do not treat the new coordinator as the active production path. The next integration step must replace the legacy service path, add durable adapter contract tests for atomic lease/fencing behavior, and verify domain-side idempotency/outbox coordination. The coordinator uses an injected clock for testability, but the durable adapter must use its authoritative persistence clock for lease decisions. A lease duration is a bounded operational policy, not a guarantee that domain execution finishes before expiry.
+The coordinator was initially additive; M0.8.11 subsequently added an opt-in `CapabilityInvocationService` constructor that routes PROPOSE/EXECUTE through it. The legacy constructor remains for source migration. This is still not a production-ready path: no durable database adapter, recovery worker, or production audit lifecycle integration is included. The coordinator uses an injected clock for testability, but the durable adapter must use its authoritative persistence clock for lease decisions. A lease duration is a bounded operational policy, not a guarantee that domain execution finishes before expiry.
 
 This increment is orchestration code only. No production database adapter, renewal scheduler, recovery worker, or domain outbox integration is included. It does not provide exactly-once execution.
 
@@ -258,3 +258,14 @@ This increment is orchestration code only. No production database adapter, renew
 Focused service tests verify lease acquisition, dispatch-start marking, completion, replay without a second domain call, recovery-required blocking, and unknown-outcome marking after a dispatch failure. These tests use a deterministic in-memory fake and do not prove cross-process atomicity, persistence, or crash recovery.
 
 The leased path is not a production-ready default: no durable database adapter or recovery worker is included. The dispatcher also needs a production audit integration that records the actual lease decision before domain dispatch; do not interpret absence of an audit event as evidence that no dispatch occurred. The legacy constructor should be removed only after all callers migrate and the durable adapter is contract-tested.
+
+
+## M0.8.12 PostgreSQL store design
+
+The first durable reference-store target is PostgreSQL, isolated in an optional adapter rather than added to transport-neutral core/contracts. The design is documented in [POSTGRES-INVOCATION-STORE.md](POSTGRES-INVOCATION-STORE.md).
+
+The key uniqueness rule is `(tenant_id, idempotency_key)`; capability, operation, and fingerprint are immutable binding metadata. Reusing a tenant key for another capability, operation, or payload is a conflict. A matching completed record replays; a live claim remains in progress; an expired post-dispatch claim requires authoritative reconciliation and is never blindly reacquired.
+
+The proposed adapter must use database transactions/row locking or equivalent atomic compare-and-set, database time, and monotonically increasing fencing tokens. Domain-side transaction/outbox idempotency remains mandatory. The schema design is not an implementation and does not establish production durability.
+
+Before enabling a PostgreSQL adapter, add a dispatcher lifecycle audit hook that records the actual acquisition decision. The acquired event must be durably accepted before dispatch; audit failure blocks dispatch. Terminal audit failure after domain commit must not trigger redispatch.
