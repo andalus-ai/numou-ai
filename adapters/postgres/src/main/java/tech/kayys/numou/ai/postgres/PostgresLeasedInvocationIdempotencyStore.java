@@ -137,7 +137,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
     @Override
     public Lease markDispatchStarted(Lease lease, Instant ignoredNow) {
         Objects.requireNonNull(lease, "lease");
-        return transition(connection, lease, "CLAIMED_NOT_DISPATCHED", "DISPATCH_STARTED");
+        return transition(lease, "CLAIMED_NOT_DISPATCHED", "DISPATCH_STARTED");
     }
 
     @Override
@@ -185,7 +185,7 @@ public final class PostgresLeasedInvocationIdempotencyStore
         });
     }
 
-    private Lease transition(Connection connection, Lease lease, String expected, String next) {
+    private Lease transition(Lease lease, String expected, String next) {
         return transaction(connection -> {
             try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE numou_ai_invocation_lease
