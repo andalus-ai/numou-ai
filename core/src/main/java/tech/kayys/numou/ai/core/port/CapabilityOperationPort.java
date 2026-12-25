@@ -45,6 +45,13 @@ public interface CapabilityOperationPort {
 
         public OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                   OperationDescriptor operation, String inputJson,
+                                  InvocationControl control, InvocationIdentity identity,
+                                  RequestFingerprint fingerprint) {
+            this(context, capabilityId, operation, inputJson, control, identity, fingerprint, 0);
+        }
+
+        public OperationInvocation(RequestContext context, CapabilityId capabilityId,
+                                  OperationDescriptor operation, String inputJson,
                                   InvocationControl control) {
             this(context, capabilityId, operation, inputJson, control, null, null, 0);
         }
