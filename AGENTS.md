@@ -113,3 +113,5 @@ Repository-wide instructions for human and AI contributors.
 
 
 - The optional `adapters/postgres` module implements the lease port with JDBC and the V1 SQL migration. Keep PostgreSQL code out of `contracts` and `core`. The host owns migration execution and DataSource lifecycle. Do not enable production writes until real PostgreSQL integration/concurrency/fencing tests, recovery reconciliation, durable audit, and domain-side idempotency/outbox are complete.
+
+- The optional PostgreSQL adapter includes `PostgresInvocationRecoveryStore`. Recovery outcomes must come from authoritative domain transaction/outbox evidence. `NOT_COMMITTED` advances the local fencing generation, but this database fence alone does not prevent a stale remote domain call from committing; domain adapters must enforce the same idempotency identity and fencing/replay contract before mutation retries are enabled.
