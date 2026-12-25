@@ -117,7 +117,7 @@ public final class PostgresInvocationRecoveryStore implements InvocationRecovery
                     offset = 2;
                 }
                 bindCandidate(update, candidate, offset);
-                update.setString(offset + 6, candidate.dispatchState().name());
+                update.setString(offset + 7, candidate.dispatchState().name());
                 return update.executeUpdate() == 1
                         ? (result == null ? RecoveryDecision.RETRY_PERMITTED : RecoveryDecision.COMPLETED)
                         : RecoveryDecision.STALE_CLAIM;
