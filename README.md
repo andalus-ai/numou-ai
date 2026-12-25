@@ -80,3 +80,6 @@ The Java 21 Maven foundation now contains transport-neutral execution and capabi
 ### Optional PostgreSQL invocation store
 
 The `adapters/postgres` module provides `PostgresLeasedInvocationIdempotencyStore` for durable tenant-scoped mutation leases. Apply `adapters/postgres/src/main/resources/db/migration/V1__invocation_lease.sql` using the host application's migration runner, configure a PostgreSQL-backed `DataSource`, and inject the adapter through the lease-aware invocation-service constructor. Do not use it in production until real PostgreSQL concurrency/fencing tests, recovery integration, durable audit, and domain-side transaction idempotency/outbox are verified.
+
+
+PostgreSQL invocation recovery is implemented in the optional adapter through `PostgresInvocationRecoveryStore`. It supports bounded expiry scans and CAS reconciliation for authoritative COMMITTED, NOT_COMMITTED, and UNKNOWN outcomes. This does not itself connect to Numou domain outboxes or authorize mutation retries; domain-side idempotency/outbox and stale-call fencing remain required.
