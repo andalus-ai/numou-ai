@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class PostgresLeasedInvocationIdempotencyStoreTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
