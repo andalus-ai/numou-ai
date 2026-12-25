@@ -20,8 +20,11 @@ public interface CapabilityOperationPort {
 
     /**
      * Invocation metadata passed to the owning domain adapter. For READ operations
-     * identity and fingerprint are null; mutating operations always carry both.
-     * The adapter must enforce this identity in its own transaction boundary.
+     * identity, fingerprint, and fencing token are absent; mutating operations
+     * carry identity and fingerprint. The lease-aware dispatcher also supplies a
+     * positive fencing token. Zero means the legacy non-leased path and must not
+     * be treated as production-safe. The adapter must enforce identity and the
+     * fencing generation in the owning domain transaction; neither grants permission.
      */
     record OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                OperationDescriptor operation, String inputJson,
