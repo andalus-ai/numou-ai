@@ -12,6 +12,7 @@ import tech.kayys.numou.ai.contracts.OperationId;
 import tech.kayys.numou.ai.contracts.RequestFingerprint;
 import tech.kayys.numou.ai.core.port.CapabilityOperationPort;
 import tech.kayys.numou.ai.core.port.LeasedInvocationIdempotencyPort;
+import tech.kayys.numou.ai.core.port.InvocationRecoveryPort;
 
 import org.postgresql.ds.PGSimpleDataSource;
 import javax.sql.DataSource;
@@ -36,6 +37,7 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
 
     private static DataSource dataSource;
     private static PostgresLeasedInvocationIdempotencyStore store;
+    private static PostgresInvocationRecoveryStore recovery;
 
     @BeforeAll
     static void initializeDatabase() throws Exception {
@@ -45,6 +47,7 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
         source.setPassword(POSTGRES.getPassword());
         dataSource = source;
         store = new PostgresLeasedInvocationIdempotencyStore(dataSource);
+        recovery = new PostgresInvocationRecoveryStore(dataSource);
         String migration;
         try (var input = PostgresLeasedInvocationIdempotencyStoreTest.class
                 .getResourceAsStream("/db/migration/V1__invocation_lease.sql")) {
@@ -166,6 +169,82 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
         var acquired = store.acquire(identity("tenant-a", "clock-key", "post"),
                 fingerprint("body"), Duration.ofSeconds(30), Instant.parse("1900-01-01T00:00:00Z"));
         assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.ACQUIRED, acquired.status());
+    }
+
+
+    @Test
+    void committedRecoveryCompletesAndReplaysExactResult() throws Exception {
+        var identity = identity("tenant-a", "recover-commit", "post");
+        var lease = store.acquire(identity, fingerprint("body"), Duration.ofMillis(500), Instant.now()).lease();
+        store.markDispatchStarted(lease, Instant.now());
+        Thread.sleep(650);
+        var candidates = recovery.findExpiredClaims(Instant.EPOCH, 10);
+        assertEquals(1, candidates.size());
+        String output = "{ \\"committed\\" : true }";
+        var decision = recovery.reconcile(candidates.get(0),
+                InvocationRecoveryPort.AuthoritativeOutcome.committed(
+                        new CapabilityOperationPort.OperationResult(output)));
+        assertEquals(InvocationRecoveryPort.RecoveryDecision.COMPLETED, decision);
+        var replay = store.acquire(identity, fingerprint("body"), Duration.ofSeconds(10), Instant.now());
+        assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.COMPLETED, replay.status());
+        assertEquals(output, replay.replayResult().outputJson());
+    }
+
+    @Test
+    void notCommittedRecoveryAdvancesFenceBeforeRetryCanAcquire() throws Exception {
+        var identity = identity("tenant-a", "recover-retry", "post");
+        var lease = store.acquire(identity, fingerprint("body"), Duration.ofMillis(500), Instant.now()).lease();
+        var dispatched = store.markDispatchStarted(lease, Instant.now());
+        Thread.sleep(650);
+        var candidate = recovery.findExpiredClaims(Instant.EPOCH, 10).get(0);
+        assertEquals(lease.fencingToken(), candidate.fencingToken());
+        var decision = recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.notCommitted());
+        assertEquals(InvocationRecoveryPort.RecoveryDecision.RETRY_PERMITTED, decision);
+        assertEquals(LeasedInvocationIdempotencyPort.AcquisitionStatus.ACQUIRED,
+                store.acquire(identity, fingerprint("body"), Duration.ofSeconds(10), Instant.now()).status());
+        assertThrows(PostgresLeasedInvocationIdempotencyStore.StoreException.class,
+                () -> store.markOutcomeUnknown(dispatched, Instant.now()));
+    }
+
+    @Test
+    void unknownOutcomeRemainsUnresolvedAndStaleCandidatesCannotReconcile() throws Exception {
+        var identity = identity("tenant-a", "recover-unknown", "post");
+        var lease = store.acquire(identity, fingerprint("body"), Duration.ofMillis(500), Instant.now()).lease();
+        store.markDispatchStarted(lease, Instant.now());
+        Thread.sleep(650);
+        var candidate = recovery.findExpiredClaims(Instant.EPOCH, 10).get(0);
+        assertEquals(InvocationRecoveryPort.RecoveryDecision.MANUAL_REVIEW_REQUIRED,
+                recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.unknown()));
+        assertEquals(InvocationRecoveryPort.RecoveryDecision.RETRY_PERMITTED,
+                recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.notCommitted()));
+        assertEquals(InvocationRecoveryPort.RecoveryDecision.STALE_CLAIM,
+                recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.notCommitted()));
+    }
+
+    @Test
+    void concurrentRecoveryWorkersCannotApplySameCandidateTwice() throws Exception {
+        var identity = identity("tenant-a", "recover-race", "post");
+        var lease = store.acquire(identity, fingerprint("body"), Duration.ofMillis(500), Instant.now()).lease();
+        store.markDispatchStarted(lease, Instant.now());
+        Thread.sleep(650);
+        var candidate = recovery.findExpiredClaims(Instant.EPOCH, 10).get(0);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var barrier = new CyclicBarrier(2);
+            var first = executor.submit(() -> {
+                barrier.await();
+                return recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.notCommitted());
+            });
+            var second = executor.submit(() -> {
+                barrier.await();
+                return recovery.reconcile(candidate, InvocationRecoveryPort.AuthoritativeOutcome.notCommitted());
+            });
+            var decisions = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertEquals(1, decisions.stream().filter(d -> d == InvocationRecoveryPort.RecoveryDecision.RETRY_PERMITTED).count());
+            assertEquals(1, decisions.stream().filter(d -> d == InvocationRecoveryPort.RecoveryDecision.STALE_CLAIM).count());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private static InvocationIdentity identity(String tenant, String key, String operation) {
