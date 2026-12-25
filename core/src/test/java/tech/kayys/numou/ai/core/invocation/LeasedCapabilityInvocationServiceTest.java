@@ -29,9 +29,10 @@ class LeasedCapabilityInvocationServiceTest {
         var calls = new AtomicInteger();
         var observedFence = new java.util.concurrent.atomic.AtomicLong();
         var observedIdentity = new java.util.concurrent.atomic.AtomicReference<InvocationIdentity>();
+        var observedFingerprint = new java.util.concurrent.atomic.AtomicReference<RequestFingerprint>();
         CapabilityOperationPort adapter = new CapabilityOperationPort() {
             public OperationResult read(OperationInvocation i) { throw new AssertionError(); }
-            public OperationResult propose(OperationInvocation i) { calls.incrementAndGet(); observedFence.set(i.fencingToken()); observedIdentity.set(i.identity()); return new OperationResult("{\"posted\":true}"); }
+            public OperationResult propose(OperationInvocation i) { calls.incrementAndGet(); observedFence.set(i.fencingToken()); observedIdentity.set(i.identity()); observedFingerprint.set(i.fingerprint()); return new OperationResult("{\"posted\":true}"); }
             public OperationResult execute(OperationInvocation i) { calls.incrementAndGet(); observedFence.set(i.fencingToken()); observedIdentity.set(i.identity()); return new OperationResult("{\"posted\":true}"); }
         };
         var service = service(store, adapter);
@@ -47,6 +48,7 @@ class LeasedCapabilityInvocationServiceTest {
         assertEquals(0, store.unknown.get());
         assertEquals(1, observedFence.get(), "domain adapter receives the lease fencing generation");
         assertNotNull(observedIdentity.get(), "domain adapter receives the tenant-scoped idempotency identity");
+        assertNotNull(observedFingerprint.get(), "domain adapter receives the canonical request fingerprint");
     }
 
     @Test
