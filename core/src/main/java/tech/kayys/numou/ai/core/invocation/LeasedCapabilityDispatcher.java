@@ -103,10 +103,12 @@ public final class LeasedCapabilityDispatcher {
                 throw new IllegalStateException("Lease store did not confirm dispatch ownership");
             }
             invocation.control().check();
+            CapabilityOperationPort.OperationInvocation fencedInvocation =
+                    invocation.withFencingToken(lease.fencingToken());
             CapabilityOperationPort.OperationResult result = switch (invocation.operation().kind()) {
                 case READ -> throw new IllegalArgumentException("READ must not use leased mutation dispatch");
-                case PROPOSE -> operations.propose(invocation);
-                case EXECUTE -> operations.execute(invocation);
+                case PROPOSE -> operations.propose(fencedInvocation);
+                case EXECUTE -> operations.execute(fencedInvocation);
             };
             idempotency.complete(lease, Objects.requireNonNull(result, "operation result"), clock.instant());
             return result;
