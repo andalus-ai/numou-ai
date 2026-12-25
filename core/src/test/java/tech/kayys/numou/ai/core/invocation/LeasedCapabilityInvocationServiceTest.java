@@ -31,8 +31,8 @@ class LeasedCapabilityInvocationServiceTest {
         var observedIdentity = new java.util.concurrent.atomic.AtomicReference<InvocationIdentity>();
         CapabilityOperationPort adapter = new CapabilityOperationPort() {
             public OperationResult read(OperationInvocation i) { throw new AssertionError(); }
-            public OperationResult propose(OperationInvocation i) { calls.incrementAndGet(); return new OperationResult("{\"posted\":true}"); }
-            public OperationResult execute(OperationInvocation i) { calls.incrementAndGet(); return new OperationResult("{\"posted\":true}"); }
+            public OperationResult propose(OperationInvocation i) { calls.incrementAndGet(); observedFence.set(i.fencingToken()); observedIdentity.set(i.identity()); return new OperationResult("{\"posted\":true}"); }
+            public OperationResult execute(OperationInvocation i) { calls.incrementAndGet(); observedFence.set(i.fencingToken()); observedIdentity.set(i.identity()); return new OperationResult("{\"posted\":true}"); }
         };
         var service = service(store, adapter);
 
