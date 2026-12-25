@@ -27,6 +27,8 @@ class LeasedCapabilityInvocationServiceTest {
     void serviceUsesLeasePortAndReplaysWithoutSecondDomainDispatch() {
         var store = new FakeLeaseStore();
         var calls = new AtomicInteger();
+        var observedFence = new java.util.concurrent.atomic.AtomicLong();
+        var observedIdentity = new java.util.concurrent.atomic.AtomicReference<InvocationIdentity>();
         CapabilityOperationPort adapter = new CapabilityOperationPort() {
             public OperationResult read(OperationInvocation i) { throw new AssertionError(); }
             public OperationResult propose(OperationInvocation i) { calls.incrementAndGet(); return new OperationResult("{\"posted\":true}"); }
@@ -43,6 +45,8 @@ class LeasedCapabilityInvocationServiceTest {
         assertEquals(1, store.dispatchStarted.get());
         assertEquals(1, store.completed.get());
         assertEquals(0, store.unknown.get());
+        assertEquals(1, observedFence.get(), "domain adapter receives the lease fencing generation");
+        assertNotNull(observedIdentity.get(), "domain adapter receives the tenant-scoped idempotency identity");
     }
 
     @Test
