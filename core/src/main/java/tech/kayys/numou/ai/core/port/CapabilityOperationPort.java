@@ -26,10 +26,16 @@ public interface CapabilityOperationPort {
     record OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                OperationDescriptor operation, String inputJson,
                                InvocationControl control, InvocationIdentity identity,
-                               RequestFingerprint fingerprint) {
+                               RequestFingerprint fingerprint, long fencingToken) {
         public OperationInvocation {
             if ((identity == null) != (fingerprint == null)) {
                 throw new IllegalArgumentException("identity and fingerprint must be supplied together");
+            }
+            if (fencingToken < 0) {
+                throw new IllegalArgumentException("fencingToken must not be negative");
+            }
+            if (fencingToken > 0 && identity == null) {
+                throw new IllegalArgumentException("a fencing token requires invocation identity");
             }
             if (identity != null && (!identity.capabilityId().equals(capabilityId)
                     || !identity.operationId().equals(operation.operationId()))) {
@@ -40,12 +46,21 @@ public interface CapabilityOperationPort {
         public OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                   OperationDescriptor operation, String inputJson,
                                   InvocationControl control) {
-            this(context, capabilityId, operation, inputJson, control, null, null);
+            this(context, capabilityId, operation, inputJson, control, null, null, 0);
         }
 
         public OperationInvocation(RequestContext context, CapabilityId capabilityId,
                                   OperationDescriptor operation, String inputJson) {
-            this(context, capabilityId, operation, inputJson, InvocationControl.defaultControl(), null, null);
+            this(context, capabilityId, operation, inputJson, InvocationControl.defaultControl(), null, null, 0);
+        }
+
+        /** Returns a copy bound to the durable lease generation before domain dispatch. */
+        public OperationInvocation withFencingToken(long token) {
+            if (identity == null || fingerprint == null || token <= 0) {
+                throw new IllegalArgumentException("A positive fencing token requires a mutating invocation");
+            }
+            return new OperationInvocation(context, capabilityId, operation, inputJson, control,
+                    identity, fingerprint, token);
         }
     }
 
