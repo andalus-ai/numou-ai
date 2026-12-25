@@ -83,3 +83,8 @@ The `adapters/postgres` module provides `PostgresLeasedInvocationIdempotencyStor
 
 
 PostgreSQL invocation recovery is implemented in the optional adapter through `PostgresInvocationRecoveryStore`. It supports bounded expiry scans and CAS reconciliation for authoritative COMMITTED, NOT_COMMITTED, and UNKNOWN outcomes. This does not itself connect to Numou domain outboxes or authorize mutation retries; domain-side idempotency/outbox and stale-call fencing remain required.
+
+
+### Domain mutation handoff
+
+The leased dispatcher propagates tenant-scoped `InvocationIdentity`, canonical `RequestFingerprint`, and the durable lease fencing generation to domain adapters. See `docs/architecture/DOMAIN-MUTATION-HANDOFF.md` for the required domain-owned transaction, idempotent replay, outbox, and stale-generation protocol. This is a handoff contract only; concrete domain adapters still need implementation and integration evidence before production mutation retries are enabled.
