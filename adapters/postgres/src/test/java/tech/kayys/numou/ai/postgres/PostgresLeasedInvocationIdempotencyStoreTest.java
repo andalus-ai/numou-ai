@@ -180,7 +180,7 @@ class PostgresLeasedInvocationIdempotencyStoreTest {
         Thread.sleep(650);
         var candidates = recovery.findExpiredClaims(Instant.EPOCH, 10);
         assertEquals(1, candidates.size());
-        String output = "{ \\"committed\\" : true }";
+        String output = "{ \"committed\" : true }";
         var decision = recovery.reconcile(candidates.get(0),
                 InvocationRecoveryPort.AuthoritativeOutcome.committed(
                         new CapabilityOperationPort.OperationResult(output)));
