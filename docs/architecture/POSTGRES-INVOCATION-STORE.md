@@ -90,3 +90,15 @@ No production use is permitted until these tests, domain-side idempotency/outbox
 The adapter uses PostgreSQL `clock_timestamp()` for lease decisions and ignores the caller clock argument. Result output is persisted as bounded text to preserve the exact returned JSON representation. The adapter expects the host to apply `V1__invocation_lease.sql` through its chosen migration runner; no Flyway/Liquibase runtime is forced into the module.
 
 This implementation is not yet production-approved. The next gate is real PostgreSQL integration testing (including concurrent acquisition and stale-fence rejection), then recovery/reconciliation and durable audit integration. Domain-side idempotency/outbox remains mandatory.
+
+## M0.8.15 recovery implementation
+
+PostgresInvocationRecoveryStore implements InvocationRecoveryPort using bounded database-time scans and ownership-tuple compare-and-set reconciliation.
+
+- Expired DISPATCH_STARTED and OUTCOME_UNKNOWN rows are candidates; pre-dispatch claims remain eligible for ordinary fenced lease transfer.
+- COMMITTED stores the authoritative result and transitions the row to COMPLETED, preserving exact result text for replay.
+- NOT_COMMITTED replaces the claim ID, increments the fencing token, and returns the row to expired CLAIMED_NOT_DISPATCHED; the next normal acquisition must obtain a fresh lease before dispatch.
+- UNKNOWN leaves the row unresolved and returns MANUAL_REVIEW_REQUIRED.
+- A stale candidate or a second worker loses the compare-and-set and receives STALE_CLAIM.
+
+The recovery adapter does not query domain systems or decide outcomes. The supplied outcome must be backed by the owning Numou service's durable transaction/outbox evidence. The current invocation handoff still requires the domain adapter to enforce the same tenant-scoped idempotency identity atomically with its transaction. Do not enable mutation retries until that domain contract is implemented and stale in-flight calls are prevented from committing after a newer fencing generation. Fencing in this PostgreSQL table alone cannot fence a remote domain service.
