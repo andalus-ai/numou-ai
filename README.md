@@ -38,11 +38,11 @@ See [Integration Contracts](docs/architecture/INTEGRATION-CONTRACTS.md) for the 
 
 See [Core Contract Design](docs/architecture/CORE-CONTRACT-DESIGN.md) for implementation-oriented module boundaries, application ports, execution/event semantics, error taxonomy, and M0.3 acceptance criteria.
 
-See [Technology and Dependency Audit](docs/architecture/TECHNOLOGY-DEPENDENCY-AUDIT.md) for the inspected Andalus Maven/Java/Quarkus baseline, artifact publication gaps, proposed independent Numou AI reactor, and adapter dependency gates.
+See [Technology and Dependency Audit](docs/architecture/TECHNOLOGY-DEPENDENCY-AUDIT.md) for the inspected Andalus Maven/Java/Quarkus baseline, artifact publication gaps, proposed independent Numou AI reactor, and adapter dependency gates.\n\nSee [Finance Accounting Adapter Boundary](docs/architecture/FINANCE-ACCOUNTING-ADAPTER.md) for the first optional domain adapter, inspected Finance APIs, and the remaining domain-side fencing/idempotency requirements.
 
 ## Development
 
-Read [AGENTS.md](AGENTS.md) before making changes. The independent Maven reactor contains Java 21 `numou-ai-contracts` and `numou-ai-core`, plus an optional JDBC-based `numou-ai-postgres-adapter`. PostgreSQL dependencies and persistence code are isolated from contracts/core; the adapter does not run migrations automatically. Optional runtime adapters must remain isolated and may use a higher Java baseline when required by their upstream runtime.
+Read [AGENTS.md](AGENTS.md) before making changes. The independent Maven reactor contains Java 21 `numou-ai-contracts` and `numou-ai-core`, plus optional `numou-ai-postgres-adapter` and `numou-ai-finance-accounting-adapter` modules. PostgreSQL dependencies and persistence code are isolated from contracts/core; the adapter does not run migrations automatically. Optional runtime adapters must remain isolated and may use a higher Java baseline when required by their upstream runtime.
 
 Build the current foundation with `mvn clean verify` from the repository root. A Maven Wrapper is not yet committed; CI currently uses the runner-provided Maven installation. Add the wrapper after pinning and verifying the Maven distribution version.
 
@@ -74,7 +74,7 @@ See [Invocation Reliability and Contract Validation](docs/architecture/INVOCATIO
 
 ## Status
 
-The Java 21 Maven foundation now contains transport-neutral execution and capability contracts, core application ports, an in-memory capability registry, and a guarded capability invocation service. An optional PostgreSQL module now provides the first JDBC-backed fenced invocation lease store and V1 schema, with Testcontainers integration tests in progress. Andalus adapters, domain packs, recovery worker, durable audit adapter, distributed capability registry, and standalone deployment modules remain incomplete.
+The Java 21 Maven foundation now contains transport-neutral execution and capability contracts, core application ports, an in-memory capability registry, and a guarded capability invocation service. An optional PostgreSQL module now provides the first JDBC-backed fenced invocation lease store and V1 schema, with Testcontainers integration tests in progress. The Finance Accounting adapter is a guarded gateway boundary; a Finance-owned gateway implementation, end-to-end authorization/fencing/idempotency/outbox evidence, Andalus runtime adapter, recovery worker, durable audit adapter, distributed capability registry, and standalone deployment modules remain incomplete.
 
 
 ### Optional PostgreSQL invocation store
